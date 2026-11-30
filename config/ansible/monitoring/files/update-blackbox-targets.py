@@ -203,14 +203,17 @@ def update_blackbox_targets():
         with tempfile.NamedTemporaryFile(mode='w', delete=False, 
                                        dir=os.path.dirname(TARGETS_FILE)) as tmp:
             json.dump(targets, tmp, indent=2)
+            tmp.flush()
+            # Prometheus reads this file as its own user. Give the temp file
+            # its final mode and owner before the rename: chowning afterwards
+            # leaves a window where file_sd gets EACCES on the new file and
+            # logs an error every refresh.
+            os.fchmod(tmp.fileno(), 0o644)
+            shutil.chown(tmp.name, user='prometheus', group='prometheus')
             tmp_path = tmp.name
         
         # Atomic move
         shutil.move(tmp_path, TARGETS_FILE)
-        
-        # Set correct ownership and permissions
-        shutil.chown(TARGETS_FILE, user='prometheus', group='prometheus')
-        os.chmod(TARGETS_FILE, 0o644)
         
         if not has_internet_uplink():
             print("Blackbox targets cleared (no internet uplink)")

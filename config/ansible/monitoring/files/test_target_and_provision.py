@@ -4,6 +4,7 @@
 import importlib.util
 import json
 import os
+import stat
 import tempfile
 import unittest
 from pathlib import Path
@@ -146,12 +147,17 @@ class BlackboxUpdateTests(unittest.TestCase):
                     return_value=[{'address': 'localhost:9115',
                                    'blackbox_node': 'core',
                                    'node_type': 'core'}]), \
-                mock.patch.object(bb.shutil, 'chown'), \
+                mock.patch.object(bb.shutil, 'chown') as chown, \
                 mock.patch.object(bb, 'write_uplink_metrics') as write:
             self.assertTrue(bb.update_blackbox_targets())
         targets = json.loads(self.targets.read_text())
         self.assertEqual(len(targets), 2)
         self.assertEqual(targets[0]['labels']['domain'], 'example.test')
+        self.assertEqual(stat.S_IMODE(self.targets.stat().st_mode), 0o644)
+        # chown runs on the temp file before the rename, so file_sd never
+        # sees a root-owned 0600 file under the targets path.
+        chown.assert_called_once()
+        self.assertNotEqual(chown.call_args.args[0], str(self.targets))
         write.assert_called_once_with()
 
     def test_update_without_domain_clears_targets(self):
