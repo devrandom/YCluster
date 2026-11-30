@@ -27,9 +27,8 @@ scrape_configs:
       'match[]':
         # Federate the full node_exporter feed so Node Exporter Full
         # (dashboard 1860) and similar broad dashboards have 90-day
-        # history. ~600 series per host × ~13 hosts = ~7800 series,
-        # ~120 MB/day after TSDB compression — fits easily in the 40 GB
-        # central budget.
+        # history. ~50k series at 30s is ~0.15 GB/day after TSDB
+        # compression — fits easily in the 40 GB central budget.
         - '{__name__=~"node_.*"}'
         - '{__name__=~"up|prometheus_.*|ycluster_.*"}'
         - 'prometheus_tsdb_head_samples_appended_total'
@@ -44,12 +43,22 @@ scrape_configs:
         - '{__name__=~"ceph_pg_.*"}'
         - '{__name__=~"ceph_rbd_.*"}'
         - '{__name__=~"ceph_mgr_.*"}'
+        # Inference internals: vLLM and SGLang backends, the local-ai-proxy
+        # gateway, and quadlet unit state (~3.6k series, ~0.01 GB/day).
+        # GPU metrics need no entry: node_gpu_* (host driver) and
+        # node_vm_gpu_* (passthrough VMs) already match node_.* above.
+        - '{__name__=~"local_ai_proxy_.*"}'
+        - '{__name__=~"vllm:.*"}'
+        - '{__name__=~"sglang_.*"}'
+        - '{__name__=~"inference_.*"}'
+    # One source, not one per core. Every core node runs a full-fidelity
+    # local Prometheus scraping the same targets, so federating from each of
+    # them stored — and drew — every series four times. prometheus-central
+    # only runs on the storage leader, which is itself a core node, so the
+    # co-located instance always has the complete feed and follows a leader
+    # failover without any change here.
     static_configs:
-{% for host in groups['core'] %}
-      - targets: ['{{ hostvars[host]['ansible_host'] }}:9090']
-        labels:
-          federated_from: '{{ host }}'
-{% endfor %}
+      - targets: ['localhost:9090']
 
   # HTTPS-domain probing. Owned here (and only here) so the public site is
   # probed once cluster-wide instead of from every core Prometheus. Per-target
