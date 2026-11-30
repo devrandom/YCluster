@@ -13,5 +13,7 @@ datasources:
     type: prometheus
     uid: prometheus-central
     access: proxy
-    url: http://host.docker.internal:9091
+    # The storage VIP follows the leader, and prometheus-central only runs on
+    # the leader — host.docker.internal:9091 is dead on the other core nodes.
+    url: http://admin.xc:9091
     editable: true

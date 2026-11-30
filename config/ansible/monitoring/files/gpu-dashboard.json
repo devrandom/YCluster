@@ -22,7 +22,7 @@
       "type": "timeseries",
       "title": "GPU compute utilization",
       "description": "Combines host nvidia-smi (host-side cards) and VM-side nvidia-smi (VFIO passthrough into incus VMs).",
-      "datasource": { "type": "prometheus", "uid": "prometheus-local" },
+      "datasource": { "type": "prometheus", "uid": "${ds}" },
       "gridPos": { "h": 9, "w": 12, "x": 0, "y": 0 },
       "id": 1,
       "fieldConfig": {
@@ -37,13 +37,13 @@
       "options": { "legend": { "displayMode": "table", "placement": "right", "calcs": ["last", "mean", "max"] } },
       "targets": [
         {
-          "datasource": { "type": "prometheus", "uid": "prometheus-local" },
+          "datasource": { "type": "prometheus", "uid": "${ds}" },
           "expr": "node_gpu_utilization_percent{node=~\"$node\"}",
           "legendFormat": "{{node}} (host) gpu{{index}}",
           "refId": "A"
         },
         {
-          "datasource": { "type": "prometheus", "uid": "prometheus-local" },
+          "datasource": { "type": "prometheus", "uid": "${ds}" },
           "expr": "node_vm_gpu_utilization_percent{node=~\"$node\"}",
           "legendFormat": "{{node}} / {{vm}} gpu{{index}}",
           "refId": "B"
@@ -54,7 +54,7 @@
       "type": "timeseries",
       "title": "GPU compute utilization (10-min average)",
       "description": "avg_over_time of nvidia-smi util — smooths instantaneous sampling artefacts so you can see load shape rather than scrape jitter.",
-      "datasource": { "type": "prometheus", "uid": "prometheus-local" },
+      "datasource": { "type": "prometheus", "uid": "${ds}" },
       "gridPos": { "h": 9, "w": 12, "x": 12, "y": 0 },
       "id": 12,
       "fieldConfig": {
@@ -78,19 +78,19 @@
       "options": { "legend": { "displayMode": "table", "placement": "right", "calcs": ["last", "mean", "max"] } },
       "targets": [
         {
-          "datasource": { "type": "prometheus", "uid": "prometheus-local" },
+          "datasource": { "type": "prometheus", "uid": "${ds}" },
           "expr": "avg_over_time(node_gpu_utilization_percent{node=~\"$node\"}[10m])",
           "legendFormat": "{{node}} (host) gpu{{index}}",
           "refId": "A"
         },
         {
-          "datasource": { "type": "prometheus", "uid": "prometheus-local" },
+          "datasource": { "type": "prometheus", "uid": "${ds}" },
           "expr": "avg_over_time(node_vm_gpu_utilization_percent{node=~\"$node\"}[10m])",
           "legendFormat": "{{node}} / {{vm}} gpu{{index}}",
           "refId": "B"
         },
         {
-          "datasource": { "type": "prometheus", "uid": "prometheus-local" },
+          "datasource": { "type": "prometheus", "uid": "${ds}" },
           "expr": "avg(avg_over_time(node_gpu_utilization_percent{node=~\"$node\"}[10m]) or avg_over_time(node_vm_gpu_utilization_percent{node=~\"$node\"}[10m]))",
           "legendFormat": "Total",
           "refId": "C"
@@ -100,7 +100,7 @@
     {
       "type": "timeseries",
       "title": "GPU power draw",
-      "datasource": { "type": "prometheus", "uid": "prometheus-local" },
+      "datasource": { "type": "prometheus", "uid": "${ds}" },
       "gridPos": { "h": 9, "w": 12, "x": 0, "y": 9 },
       "id": 2,
       "fieldConfig": {
@@ -113,13 +113,13 @@
       "options": { "legend": { "displayMode": "table", "placement": "right", "calcs": ["last", "max"] } },
       "targets": [
         {
-          "datasource": { "type": "prometheus", "uid": "prometheus-local" },
+          "datasource": { "type": "prometheus", "uid": "${ds}" },
           "expr": "node_gpu_power_watts{node=~\"$node\"}",
           "legendFormat": "{{node}} (host) gpu{{index}}",
           "refId": "A"
         },
         {
-          "datasource": { "type": "prometheus", "uid": "prometheus-local" },
+          "datasource": { "type": "prometheus", "uid": "${ds}" },
           "expr": "node_vm_gpu_power_watts{node=~\"$node\"}",
           "legendFormat": "{{node}} / {{vm}} gpu{{index}}",
           "refId": "B"
@@ -129,7 +129,7 @@
     {
       "type": "timeseries",
       "title": "GPU temperature",
-      "datasource": { "type": "prometheus", "uid": "prometheus-local" },
+      "datasource": { "type": "prometheus", "uid": "${ds}" },
       "gridPos": { "h": 9, "w": 12, "x": 12, "y": 9 },
       "id": 3,
       "fieldConfig": {
@@ -151,19 +151,19 @@
       "options": { "legend": { "displayMode": "table", "placement": "right", "calcs": ["last", "max"] } },
       "targets": [
         {
-          "datasource": { "type": "prometheus", "uid": "prometheus-local" },
+          "datasource": { "type": "prometheus", "uid": "${ds}" },
           "expr": "node_gpu_temperature_celsius{node=~\"$node\"}",
           "legendFormat": "{{node}} (host) gpu{{index}}",
           "refId": "A"
         },
         {
-          "datasource": { "type": "prometheus", "uid": "prometheus-local" },
+          "datasource": { "type": "prometheus", "uid": "${ds}" },
           "expr": "node_vm_gpu_temperature_celsius{node=~\"$node\"}",
           "legendFormat": "{{node}} / {{vm}} gpu{{index}}",
           "refId": "B"
         },
         {
-          "datasource": { "type": "prometheus", "uid": "prometheus-local" },
+          "datasource": { "type": "prometheus", "uid": "${ds}" },
           "expr": "node_ipmi_temperature_celsius{role=\"gpu\",node=~\"$node\"}",
           "legendFormat": "{{node}} / {{sensor}} (IPMI)",
           "refId": "C"
@@ -173,7 +173,7 @@
     {
       "type": "timeseries",
       "title": "GPU memory used",
-      "datasource": { "type": "prometheus", "uid": "prometheus-local" },
+      "datasource": { "type": "prometheus", "uid": "${ds}" },
       "gridPos": { "h": 9, "w": 24, "x": 0, "y": 18 },
       "id": 4,
       "fieldConfig": {
@@ -186,13 +186,13 @@
       "options": { "legend": { "displayMode": "table", "placement": "right", "calcs": ["last", "max"] } },
       "targets": [
         {
-          "datasource": { "type": "prometheus", "uid": "prometheus-local" },
+          "datasource": { "type": "prometheus", "uid": "${ds}" },
           "expr": "node_gpu_memory_used_bytes{node=~\"$node\"}",
           "legendFormat": "{{node}} (host) gpu{{index}}",
           "refId": "A"
         },
         {
-          "datasource": { "type": "prometheus", "uid": "prometheus-local" },
+          "datasource": { "type": "prometheus", "uid": "${ds}" },
           "expr": "node_vm_gpu_memory_used_bytes{node=~\"$node\"}",
           "legendFormat": "{{node}} / {{vm}} gpu{{index}}",
           "refId": "B"
@@ -202,7 +202,7 @@
     {
       "type": "table",
       "title": "Current GPU state",
-      "datasource": { "type": "prometheus", "uid": "prometheus-local" },
+      "datasource": { "type": "prometheus", "uid": "${ds}" },
       "gridPos": { "h": 10, "w": 24, "x": 0, "y": 27 },
       "id": 5,
       "fieldConfig": {
@@ -225,7 +225,7 @@
       },
       "targets": [
         {
-          "datasource": { "type": "prometheus", "uid": "prometheus-local" },
+          "datasource": { "type": "prometheus", "uid": "${ds}" },
           "expr": "label_replace(node_gpu_utilization_percent{node=~\"$node\"}, \"vm\", \"host\", \"\", \"\") or node_vm_gpu_utilization_percent{node=~\"$node\"}",
           "legendFormat": "__auto",
           "format": "table",
@@ -233,7 +233,7 @@
           "refId": "util"
         },
         {
-          "datasource": { "type": "prometheus", "uid": "prometheus-local" },
+          "datasource": { "type": "prometheus", "uid": "${ds}" },
           "expr": "label_replace(node_gpu_temperature_celsius{node=~\"$node\"}, \"vm\", \"host\", \"\", \"\") or node_vm_gpu_temperature_celsius{node=~\"$node\"}",
           "legendFormat": "__auto",
           "format": "table",
@@ -241,7 +241,7 @@
           "refId": "temp"
         },
         {
-          "datasource": { "type": "prometheus", "uid": "prometheus-local" },
+          "datasource": { "type": "prometheus", "uid": "${ds}" },
           "expr": "label_replace(node_gpu_power_watts{node=~\"$node\"}, \"vm\", \"host\", \"\", \"\") or node_vm_gpu_power_watts{node=~\"$node\"}",
           "legendFormat": "__auto",
           "format": "table",
@@ -249,7 +249,7 @@
           "refId": "power"
         },
         {
-          "datasource": { "type": "prometheus", "uid": "prometheus-local" },
+          "datasource": { "type": "prometheus", "uid": "${ds}" },
           "expr": "label_replace(node_gpu_memory_used_bytes{node=~\"$node\"}, \"vm\", \"host\", \"\", \"\") or node_vm_gpu_memory_used_bytes{node=~\"$node\"}",
           "legendFormat": "__auto",
           "format": "table",
@@ -294,10 +294,21 @@
   "templating": {
     "list": [
       {
+        "name": "ds",
+        "label": "Data source",
+        "type": "datasource",
+        "query": "prometheus",
+        "current": { "selected": true, "text": "Prometheus Central", "value": "prometheus-central" },
+        "options": [],
+        "refresh": 1,
+        "regex": "",
+        "hide": 0
+      },
+      {
         "name": "node",
         "label": "Node",
         "type": "query",
-        "datasource": { "type": "prometheus", "uid": "prometheus-local" },
+        "datasource": { "type": "prometheus", "uid": "${ds}" },
         "query": {
           "qryType": 1,
           "query": "label_values({__name__=~\"node_gpu_.+|node_vm_gpu_.+\"}, node)",

@@ -22,7 +22,7 @@
       "type": "timeseries",
       "title": "Network bandwidth (external interfaces, 1-min rate)",
       "description": "RX (positive) + TX (negative) on physical en* interfaces only. Bridges (br-*, incusbr0, docker0), tap/veth, and loopback are excluded.",
-      "datasource": { "type": "prometheus", "uid": "prometheus-local" },
+      "datasource": { "type": "prometheus", "uid": "${ds}" },
       "gridPos": { "h": 9, "w": 12, "x": 0, "y": 0 },
       "id": 1,
       "fieldConfig": {
@@ -35,13 +35,13 @@
       "options": { "legend": { "displayMode": "table", "placement": "right", "calcs": ["last", "mean", "max"] } },
       "targets": [
         {
-          "datasource": { "type": "prometheus", "uid": "prometheus-local" },
+          "datasource": { "type": "prometheus", "uid": "${ds}" },
           "expr": "rate(node_network_receive_bytes_total{node=~\"$node\",device=~\"en.*\"}[1m]) * 8",
           "legendFormat": "{{node}} {{device}} rx",
           "refId": "A"
         },
         {
-          "datasource": { "type": "prometheus", "uid": "prometheus-local" },
+          "datasource": { "type": "prometheus", "uid": "${ds}" },
           "expr": "-rate(node_network_transmit_bytes_total{node=~\"$node\",device=~\"en.*\"}[1m]) * 8",
           "legendFormat": "{{node}} {{device}} tx",
           "refId": "B"
@@ -52,7 +52,7 @@
       "type": "timeseries",
       "title": "GPU compute utilization (15-min average)",
       "description": "Host-side nvidia-smi (nv1, plus VFIO-pool GPUs that are unbound) and VM-side nvidia-smi (passthrough into Incus VMs). Total = mean across all selected GPUs.",
-      "datasource": { "type": "prometheus", "uid": "prometheus-local" },
+      "datasource": { "type": "prometheus", "uid": "${ds}" },
       "gridPos": { "h": 9, "w": 12, "x": 12, "y": 0 },
       "id": 2,
       "fieldConfig": {
@@ -76,19 +76,19 @@
       "options": { "legend": { "displayMode": "table", "placement": "right", "calcs": ["last", "mean", "max"] } },
       "targets": [
         {
-          "datasource": { "type": "prometheus", "uid": "prometheus-local" },
+          "datasource": { "type": "prometheus", "uid": "${ds}" },
           "expr": "avg_over_time(node_gpu_utilization_percent{node=~\"$node\"}[15m])",
           "legendFormat": "{{node}} (host) gpu{{index}}",
           "refId": "A"
         },
         {
-          "datasource": { "type": "prometheus", "uid": "prometheus-local" },
+          "datasource": { "type": "prometheus", "uid": "${ds}" },
           "expr": "avg_over_time(node_vm_gpu_utilization_percent{node=~\"$node\"}[15m])",
           "legendFormat": "{{node}} / {{vm}} gpu{{index}}",
           "refId": "B"
         },
         {
-          "datasource": { "type": "prometheus", "uid": "prometheus-local" },
+          "datasource": { "type": "prometheus", "uid": "${ds}" },
           "expr": "avg(avg_over_time(node_gpu_utilization_percent{node=~\"$node\"}[15m]) or avg_over_time(node_vm_gpu_utilization_percent{node=~\"$node\"}[15m]))",
           "legendFormat": "Total",
           "refId": "C"
@@ -99,7 +99,7 @@
       "type": "timeseries",
       "title": "GPU power draw (15-min average)",
       "description": "Total = sum across all selected GPUs (aggregate cluster wattage).",
-      "datasource": { "type": "prometheus", "uid": "prometheus-local" },
+      "datasource": { "type": "prometheus", "uid": "${ds}" },
       "gridPos": { "h": 9, "w": 12, "x": 0, "y": 9 },
       "id": 3,
       "fieldConfig": {
@@ -121,19 +121,19 @@
       "options": { "legend": { "displayMode": "table", "placement": "right", "calcs": ["last", "mean", "max"] } },
       "targets": [
         {
-          "datasource": { "type": "prometheus", "uid": "prometheus-local" },
+          "datasource": { "type": "prometheus", "uid": "${ds}" },
           "expr": "avg_over_time(node_gpu_power_watts{node=~\"$node\"}[15m])",
           "legendFormat": "{{node}} (host) gpu{{index}}",
           "refId": "A"
         },
         {
-          "datasource": { "type": "prometheus", "uid": "prometheus-local" },
+          "datasource": { "type": "prometheus", "uid": "${ds}" },
           "expr": "avg_over_time(node_vm_gpu_power_watts{node=~\"$node\"}[15m])",
           "legendFormat": "{{node}} / {{vm}} gpu{{index}}",
           "refId": "B"
         },
         {
-          "datasource": { "type": "prometheus", "uid": "prometheus-local" },
+          "datasource": { "type": "prometheus", "uid": "${ds}" },
           "expr": "sum(avg_over_time(node_gpu_power_watts{node=~\"$node\"}[15m]) or avg_over_time(node_vm_gpu_power_watts{node=~\"$node\"}[15m]))",
           "legendFormat": "Total",
           "refId": "C"
@@ -147,10 +147,21 @@
   "templating": {
     "list": [
       {
+        "name": "ds",
+        "label": "Data source",
+        "type": "datasource",
+        "query": "prometheus",
+        "current": { "selected": true, "text": "Prometheus Central", "value": "prometheus-central" },
+        "options": [],
+        "refresh": 1,
+        "regex": "",
+        "hide": 0
+      },
+      {
         "name": "node",
         "label": "Node",
         "type": "query",
-        "datasource": { "type": "prometheus", "uid": "prometheus-local" },
+        "datasource": { "type": "prometheus", "uid": "${ds}" },
         "query": {
           "qryType": 1,
           "query": "label_values(node_network_receive_bytes_total, node)",
