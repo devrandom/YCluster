@@ -120,3 +120,12 @@ systemctl restart open-webui.service
 Open WebUI uses a database for user data.  It also uses a cache in `/rbd/misc/app/open-webui-data`
 
 TODO - use qdrant as a vector database intead of chroma.
+
+## Third-party egress
+
+Open WebUI and the authentik IdP both make outbound calls beyond the local
+gateway and IdP traffic (version checks, Gravatar lookups, HuggingFace model
+revalidation, citation favicons served by Google, community sharing). The
+per-version list, the switch that disables each one, and the verification
+commands are in
+[`docs/reviews/2026-12-02-third-party-egress-audit.md`](reviews/2026-12-02-third-party-egress-audit.md).
