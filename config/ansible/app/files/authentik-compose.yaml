@@ -18,6 +18,12 @@ services:
       # token for it (the token is what `ycluster user` authenticates with).
       AUTHENTIK_BOOTSTRAP_PASSWORD: ${AUTHENTIK_BOOTSTRAP_PASSWORD}
       AUTHENTIK_BOOTSTRAP_TOKEN: ${AUTHENTIK_BOOTSTRAP_TOKEN}
+      # Privacy: upstream sends a startup pageview to goauthentik.io with a
+      # hash of the install ID, and polls version.goauthentik.io hourly.
+      # Neither is wanted here; both are documented in
+      # docs/reviews/2026-12-02-third-party-egress-audit.md.
+      AUTHENTIK_DISABLE_STARTUP_ANALYTICS: "true"
+      AUTHENTIK_DISABLE_UPDATE_CHECK: "true"
     volumes:
       - ${AUTHENTIK_DATA_DIR:-/rbd/misc/authentik}/media:/media
       - ${AUTHENTIK_DATA_DIR:-/rbd/misc/authentik}/custom-templates:/templates
@@ -42,6 +48,10 @@ services:
       AUTHENTIK_POSTGRESQL__PASSWORD: ${AUTHENTIK_DB_PASS:-authentik}
       AUTHENTIK_BOOTSTRAP_PASSWORD: ${AUTHENTIK_BOOTSTRAP_PASSWORD}
       AUTHENTIK_BOOTSTRAP_TOKEN: ${AUTHENTIK_BOOTSTRAP_TOKEN}
+      # The hourly upstream version check runs in the worker; see the server
+      # comment above.
+      AUTHENTIK_DISABLE_STARTUP_ANALYTICS: "true"
+      AUTHENTIK_DISABLE_UPDATE_CHECK: "true"
     volumes:
       - ${AUTHENTIK_DATA_DIR:-/rbd/misc/authentik}/media:/media
       - ${AUTHENTIK_DATA_DIR:-/rbd/misc/authentik}/custom-templates:/templates
