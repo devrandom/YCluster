@@ -96,6 +96,24 @@ def _get_user(api, email):
         raise RuntimeError(f"no account for {email}")
     return users[0]
 
+
+def is_idp_admin(email):
+    """Whether an account can use authentik's own admin UI.
+
+    The app-role groups (ycluster-admins, ycluster-managers) gate the
+    admin-api, not the IdP: only membership in a superuser group such as
+    authentik's built-in 'authentik Admins' grants Directory/Events access.
+    The API reports that as ``is_superuser``. The roster page uses this to
+    decide whether linking an account to its authentik detail page is
+    useful, rather than sending non-IdP admins to a 403."""
+    if not email:
+        return False
+    api = AuthentikAPI()
+    users = api.get('/core/users/', params={'username': email})['results']
+    if not users:
+        users = api.get('/core/users/', params={'email': email})['results']
+    return bool(users and users[0].get('is_superuser'))
+
 def add_user(email, name=None, active=True):
     """Create an internal account keyed by email (no credentials — for
     external-login linking; use invite for internal-password onboarding)."""
@@ -199,9 +217,15 @@ def invite_user(email, name=None, days=7, project=None):
 def users_data():
     """Accounts as a list of dicts (uid, email, name, type, active,
     last_login, is_admin, is_manager, date_joined, project_name,
-    admin_notes, manager_projects), service accounts excluded."""
+    admin_notes, manager_projects, admin_url), service accounts excluded."""
     api = AuthentikAPI()
     users = api.get('/core/users/', params={'page_size': 500})['results']
+    try:
+        admin_base = _link_base_url()
+    except RuntimeError:
+        # No external domain configured (dev/test): still return the
+        # roster, just without links into authentik's admin UI.
+        admin_base = ''
     rows = []
     for u in users:
         if u['type'] not in ('internal', 'external'):
@@ -222,6 +246,9 @@ def users_data():
             'project_name': attrs.get('project_name') or '',
             'admin_notes': attrs.get('admin_notes') or '',
             'manager_projects': list(attrs.get('manager_projects') or []),
+            # authentik 2026.8 admin UI route; pk is stable across renames.
+            'admin_url': (f'{admin_base}/if/admin/#/identity/users/{u["pk"]}'
+                          if admin_base else ''),
         })
     return sorted(rows, key=lambda r: r['email'])
 

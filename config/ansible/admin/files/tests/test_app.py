@@ -72,6 +72,9 @@ class SchedTestBase(unittest.TestCase):
         from ycluster.utils import authentik_manager as am
         am.manager_projects = lambda email: ["__any__"]
         am.user_project = lambda email: "__any__"
+        # /admin/users/data gates the authentik-admin links on the caller
+        # being an IdP superuser; never touch the real IdP in unit tests.
+        am.is_idp_admin = lambda email: False
 
     def tearDown(self):
         vmm.get_etcd_client = self._vmm_orig
@@ -1089,6 +1092,7 @@ class ManagerRoleTests(SchedTestBase):
         # uses this to hide admin-only controls. With no authorized projects
         # the roster is empty, as is the invite project selector.
         self.assertFalse(d["is_admin"])
+        self.assertFalse(d["is_idp_admin"])
         self.assertEqual(d["manager_projects"], [])
         self.assertEqual(d["users"], [])
 
@@ -1117,6 +1121,16 @@ class ManagerRoleTests(SchedTestBase):
         am.invitations_data = lambda: []
         d = self.get("/admin/users/data", admin=True).get_json()
         self.assertTrue(d["is_admin"])
+        # Headerless loopback callers are operator space: links stay on.
+        self.assertTrue(d["is_idp_admin"])
+
+    def test_manager_who_is_idp_admin_gets_admin_links(self):
+        from ycluster.utils import authentik_manager as am
+        am.users_data = lambda: []
+        am.invitations_data = lambda projects=None: []
+        am.is_idp_admin = lambda email: True
+        d = self.get("/admin/users/data", manager=True).get_json()
+        self.assertTrue(d["is_idp_admin"])
 
     def test_plain_user_cannot_list_users(self):
         d = self.get("/admin/users/data", email="alice@x").get_json()

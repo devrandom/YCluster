@@ -112,6 +112,13 @@ Everything else on the users page stays admin-only: making/revoking
 admin or manager, editing name/project, and revoking invitations. The
 backend enforces these checks regardless of what the UI shows.
 
+When the viewer is in authentik's own `authentik Admins` superuser group,
+each account's email in the roster links to that account's authentik admin
+detail page (`/if/admin/#/identity/users/<pk>`) — the place to see the
+password change date, last-updated timestamp, and event history. App-role
+admins and managers who are not IdP superusers see plain text instead,
+since the link would only reach a 403.
+
 ## Granting / revoking roles
 
 CLI:

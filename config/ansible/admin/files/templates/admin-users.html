@@ -32,6 +32,8 @@
              margin: 0.75rem 0; color: #b91c1c; font-size: 0.85rem; }
     .empty { color: #666; font-style: italic; padding: 1.5rem; text-align: center; }
     .url { font-family: monospace; font-size: 0.75rem; word-break: break-all; }
+    td a.user-link { color: #2563eb; text-decoration: none; }
+    td a.user-link:hover { text-decoration: underline; }
     [x-cloak] { display: none !important; }
     .menu { position: relative; display: inline-block; }
     .menu-list { position: absolute; right: 0; top: calc(100% + 4px); background: white;
@@ -108,7 +110,15 @@
     <tbody>
       <template x-for="u in users" :key="u.email">
         <tr>
-          <td x-text="u.email"></td>
+          <td>
+            <template x-if="isIdpAdmin && u.admin_url">
+              <a class="user-link" :href="u.admin_url" target="_blank" rel="noopener"
+                 :title="'Open ' + u.email + ' in the authentik admin UI'" x-text="u.email"></a>
+            </template>
+            <template x-if="!isIdpAdmin || !u.admin_url">
+              <span x-text="u.email"></span>
+            </template>
+          </td>
           <td x-text="u.name"></td>
           <td>
             <span class="badge admin" x-show="u.is_admin">admin</span>
@@ -216,6 +226,10 @@
         // notes-edit for users in those projects). is_manager-only callers
         // hit /admin/users/data successfully; is_admin implies is_manager.
         isAdmin: false,
+        // Whether the caller can open authentik's own admin UI (member of
+        // an IdP superuser group). App-role admins are not necessarily IdP
+        // admins, so only link account rows when this is true.
+        isIdpAdmin: false,
         // Authorized projects for a manager (empty for admins / managers
         // with none) — drives the invite project selector.
         managerProjects: [],
@@ -250,6 +264,7 @@
                 this.users = d.users
                 this.invitations = d.invitations
                 this.isAdmin = !!d.is_admin
+                this.isIdpAdmin = !!d.is_idp_admin
                 this.managerProjects = d.manager_projects || []
                 // Managers: default the invite project to their first
                 // authorized project so the form never submits an empty

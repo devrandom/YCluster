@@ -2845,6 +2845,10 @@ def users_data():
     from ycluster.utils import authentik_manager
     try:
         users = authentik_manager.users_data()
+        # Only link accounts into authentik's admin UI when this caller can
+        # actually open it (IdP superuser). Headerless loopback callers are
+        # root-equivalent operator space, so leave the links available.
+        is_idp_admin = id.uid is None or authentik_manager.is_idp_admin(id.email)
         if id.is_admin:
             allowed = None
             manager_projects = []
@@ -2868,6 +2872,7 @@ def users_data():
                         # note-edit / invite / recovery. manager_projects
                         # drives the invite project selector for managers.
                         'is_admin': id.is_admin,
+                        'is_idp_admin': is_idp_admin,
                         'manager_projects': manager_projects})
     except Exception as e:
         return jsonify({'error': str(e)}), 502
