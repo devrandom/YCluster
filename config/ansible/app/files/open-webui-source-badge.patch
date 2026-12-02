@@ -1,0 +1,93 @@
+diff --git a/src/lib/components/chat/Messages/Citations.svelte b/src/lib/components/chat/Messages/Citations.svelte
+index b01f6922c..c9f1303de 100644
+--- a/src/lib/components/chat/Messages/Citations.svelte
++++ b/src/lib/components/chat/Messages/Citations.svelte
+@@ -4,6 +4,7 @@
+ 	import { isValidHttpUrl } from '$lib/utils';
+ 
+ 	import CitationModal from './Citations/CitationModal.svelte';
++	import SourceBadge from '$lib/components/common/SourceBadge.svelte';
+ 
+ 	const i18n = getContext('i18n');
+ 
+@@ -184,17 +185,7 @@
+ 			{#if urlCitations.length > 0}
+ 				<div class="flex -space-x-1 items-center">
+ 					{#each urlCitations.slice(0, 3) as citation, idx}
+-						<img
+-							src="https://www.google.com/s2/favicons?sz=32&domain={citation.source.name}"
+-							alt="favicon"
+-							class="size-4 rounded-full shrink-0 border border-white dark:border-gray-850 bg-white dark:bg-gray-900"
+-							on:error={(e) => {
+-								// LICENSE covers this Open WebUI fallback logo.
+-								// Do not alter, remove, obscure, or replace it except as LICENSE permits:
+-								// https://docs.openwebui.com/license.
+-								e.target.src = '/favicon.png';
+-							}}
+-						/>
++						<SourceBadge source={citation.source.name} sizeClass="size-4" />
+ 					{/each}
+ 					{#if citations.length > 3}
+ 						<div
+diff --git a/src/lib/components/chat/Messages/ResponseMessage/WebSearchResults.svelte b/src/lib/components/chat/Messages/ResponseMessage/WebSearchResults.svelte
+index 4bbd3ed08..1993a3059 100644
+--- a/src/lib/components/chat/Messages/ResponseMessage/WebSearchResults.svelte
++++ b/src/lib/components/chat/Messages/ResponseMessage/WebSearchResults.svelte
+@@ -5,6 +5,7 @@
+ 	import ChevronUp from '$lib/components/icons/ChevronUp.svelte';
+ 	import Search from '$lib/components/icons/Search.svelte';
+ 	import Collapsible from '$lib/components/common/Collapsible.svelte';
++	import SourceBadge from '$lib/components/common/SourceBadge.svelte';
+ 
+ 	export let status = { urls: [], query: '' };
+ 	let state = false;
+@@ -67,11 +68,7 @@
+ 				>
+ 					<div class=" flex justify-center items-center gap-3">
+ 						<div class="w-fit">
+-							<img
+-								src="https://www.google.com/s2/favicons?sz=32&domain={item.link}"
+-								alt="{item?.title ?? item.link} favicon"
+-								class="size-3.5"
+-							/>
++							<SourceBadge source={item.link} sizeClass="size-3.5" />
+ 						</div>
+ 
+ 						<div class="w-full text-sm line-clamp-1">
+@@ -107,11 +104,7 @@
+ 				>
+ 					<div class=" flex justify-center items-center gap-3">
+ 						<div class="w-fit">
+-							<img
+-								src="https://www.google.com/s2/favicons?sz=32&domain={url}"
+-								alt="{url} favicon"
+-								class="size-3.5"
+-							/>
++							<SourceBadge source={url} sizeClass="size-3.5" />
+ 						</div>
+ 
+ 						<div class="w-full text-sm line-clamp-1">
+diff --git a/src/lib/components/common/SourceBadge.svelte b/src/lib/components/common/SourceBadge.svelte
+new file mode 100644
+index 000000000..88eb4ac83
+--- /dev/null
++++ b/src/lib/components/common/SourceBadge.svelte
+@@ -0,0 +1,18 @@
++<script lang="ts">
++	export let source: string = '';
++	export let sizeClass: string = 'size-4';
++
++	const label = (value: string): string => {
++		try {
++			const host = new URL(value.includes('://') ? value : `https://${value}`).hostname;
++			return host.replace(/^www\./, '').charAt(0).toUpperCase() || '?';
++		} catch {
++			return '?';
++		}
++	};
++</script>
++
++<span
++	class="inline-flex shrink-0 items-center justify-center rounded-full bg-gray-100 text-[9px] font-semibold text-gray-600 ring-1 ring-gray-200 dark:bg-gray-800 dark:text-gray-300 dark:ring-gray-700 {sizeClass}"
++	aria-hidden="true">{label(source)}</span
++>

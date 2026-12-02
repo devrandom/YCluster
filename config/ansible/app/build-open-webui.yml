@@ -196,6 +196,44 @@
           args:
             chdir: "{{ build_dir }}/open-webui"
 
+        # Citation and web-search results render a Google favicon URL for
+        # every cited domain, which hands Google the domains a conversation
+        # touches plus the reader's IP. Swap it for a local letter badge:
+        # no third-party request, no favicon cache to keep.
+        - name: Copy Open WebUI source-badge patch
+          copy:
+            src: files/open-webui-source-badge.patch
+            dest: "{{ build_dir }}/open-webui-source-badge.patch"
+            mode: '0644'
+
+        - name: Apply Open WebUI source-badge patch
+          shell: |
+            if git apply --check ../open-webui-source-badge.patch 2>/dev/null; then
+              git apply ../open-webui-source-badge.patch
+            fi
+          args:
+            chdir: "{{ build_dir }}/open-webui"
+
+        # The Dockerfile downloads the embedding, whisper and tiktoken caches
+        # into /app/backend/data, which the compose data volume mounts over —
+        # so the runtime re-fetches from HuggingFace and Azure blob storage on
+        # every start. Move the baked caches to /opt/openwebui-cache, which
+        # compose then points HF_HOME/SENTENCE_TRANSFORMERS_HOME and friends
+        # at.
+        - name: Copy Open WebUI offline cache patch
+          copy:
+            src: files/open-webui-offline-cache.patch
+            dest: "{{ build_dir }}/open-webui-offline-cache.patch"
+            mode: '0644'
+
+        - name: Apply Open WebUI offline cache patch
+          shell: |
+            if git apply --check ../open-webui-offline-cache.patch 2>/dev/null; then
+              git apply ../open-webui-offline-cache.patch
+            fi
+          args:
+            chdir: "{{ build_dir }}/open-webui"
+
         # Authlib 1.9.1 security bump for CVE-2026-96760 (JWS JSON
         # empty-signature bypass) plus CVE-2026-114615/114616. The app uses
         # Authlib's OAuth integration even though OIDC ID-token validation is

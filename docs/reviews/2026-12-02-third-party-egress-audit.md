@@ -131,18 +131,26 @@ rg -n 'goauthentik\.io/api/event|version\.goauthentik\.io' lifecycle authentik
 rg -n 'api\.github\.com/repos/open-webui|huggingface|openaipublic' backend
 ```
 
-## Suggested follow-ups (not implemented here)
+## Status in this repo
 
-- `AUTHENTIK_DISABLE_STARTUP_ANALYTICS=true` and
-  `AUTHENTIK_DISABLE_UPDATE_CHECK=true` in the authentik compose environment;
-  document the lost "new version" banner.
-- Tenant `avatars: initials` in the branding blueprint.
-- `ENABLE_VERSION_UPDATE_CHECK=False` and `ENABLE_COMMUNITY_SHARING=False` in
-  the Open WebUI compose environment. The first is currently moot because our
-  image is not built with `BUILD_CHANNEL=main`, but it is one build-arg away
-  from becoming live, and the endpoint is reachable regardless.
-- Frontend patch that stops rendering `www.google.com/s2/favicons` (local
-  placeholder or first-party proxy).
-- Design an egress policy (default-deny with explicit allows per service) so
-  the next silent call fails loudly instead of shipping. This is the only item
-  that prevents regressions rather than fixing one.
+- **A1/A2 (authentik phone-home, version poll)** — disabled in
+  `config/ansible/app/files/authentik-compose.yaml`
+  (`AUTHENTIK_DISABLE_STARTUP_ANALYTICS`, `AUTHENTIK_DISABLE_UPDATE_CHECK`).
+  The "new version available" banner is gone; the pinned digest and the OSV
+  feed stay the upgrade signal.
+- **A3 (Gravatar)** — `authentik-manager` sets the tenant `avatars` to
+  `initials` on every start. The field is not exposed on the tenants API
+  (only `tenant_uuid`/`schema_name`/`name`/`ready`), and the tenant model is
+  excluded from blueprints, so the ORM is the only reproducible place for it.
+- **W2/W3 (Hub revalidation, tokeniser fetch)** — the image build moves the
+  baked embedding/whisper/tiktoken caches to `/opt/openwebui-cache`, outside
+  the path the data volume mounts over, and the compose file points
+  `HF_HOME`, `SENTENCE_TRANSFORMERS_HOME`, `TIKTOKEN_CACHE_DIR` and
+  `WHISPER_MODEL_DIR` there with `RAG_EMBEDDING_MODEL_AUTO_UPDATE=False` and
+  `HF_HUB_OFFLINE=1`.
+- **W4 (Google favicons)** — citations and search results render a local
+  letter badge (`SourceBadge.svelte`, shipped as a build patch). No
+  third-party request, so there is nothing to cache.
+- **Still open** — W7 (community sharing is on by default), W6 (whatever cloud
+  providers an admin enables in settings), and the egress-policy design, which
+  is still the only item that would catch a new call after an upgrade.

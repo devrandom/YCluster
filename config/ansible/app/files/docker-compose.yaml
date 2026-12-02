@@ -27,6 +27,21 @@ services:
       - 'BYPASS_ADMIN_ACCESS_CONTROL=False'
       # Forward user identity headers downstream for per-user attribution
       - 'ENABLE_FORWARD_USER_INFO_HEADERS=True'
+      # Offline model/tokeniser caches. The image bakes them under
+      # /opt/openwebui-cache (build-open-webui.yml patches the Dockerfile to
+      # move them there); the default paths under /app/backend/data are hidden
+      # by the data volume, which made every start re-fetch the embedding
+      # model from HuggingFace and the tokeniser files from Azure blob
+      # storage. AUTO_UPDATE off keeps even a cached model from revalidating
+      # against the Hub.
+      - 'SENTENCE_TRANSFORMERS_HOME=/opt/openwebui-cache/embedding/models'
+      - 'HF_HOME=/opt/openwebui-cache/embedding/models'
+      - 'TIKTOKEN_CACHE_DIR=/opt/openwebui-cache/tiktoken'
+      - 'WHISPER_MODEL_DIR=/opt/openwebui-cache/whisper/models'
+      - 'RAG_EMBEDDING_MODEL_AUTO_UPDATE=False'
+      # Hard offline for the Hub client: a model that is not baked fails
+      # loudly instead of silently downloading.
+      - 'HF_HUB_OFFLINE=1'
       # mem0 plugin disabled — not used. No OPEN_WEBUI_PLUGINS / MEM_* vars here.
       # OIDC login via the cluster IdP — values come from the manager's env
       # file (set only on the main instance once authentik is live); empty

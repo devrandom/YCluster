@@ -1,0 +1,19 @@
+diff --git a/Dockerfile b/Dockerfile
+index 4bf9cfc57..c04bb5b91 100644
+--- a/Dockerfile
++++ b/Dockerfile
+@@ -185,6 +185,14 @@ RUN --mount=from=ghcr.io/astral-sh/uv:0.12.10,source=/uv,target=/bin/uv \
+     if [ -d /app/backend/data/cache ]; then chmod -R a+rX /app/backend/data/cache; fi; \
+     rm -rf /var/lib/apt/lists/*;
+ 
++# The compose data volume mounts over /app/backend/data, which hides the
++# embedding, whisper and tiktoken caches downloaded above. Move them out of
++# that path so the runtime serves them from the image instead of re-fetching
++# from HuggingFace or Azure blob storage on every start.
++RUN mkdir -p /opt/openwebui-cache && \
++    for d in /app/backend/data/cache/*; do if [ -e "$d" ]; then mv "$d" /opt/openwebui-cache/; fi; done && \
++    chmod -R a+rX /opt/openwebui-cache
++
+ # Optional: PPTX parsing through unstructured may need spaCy's English model.
+ # Keep this out of the default image to avoid the extra image bloat; deployments
+ # with read-only site-packages can uncomment it and bake the model in.
