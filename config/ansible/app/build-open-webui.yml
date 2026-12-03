@@ -214,6 +214,17 @@
           args:
             chdir: "{{ build_dir }}/open-webui"
 
+        # A privacy control, so fail the build instead of trusting that the
+        # patch applied: a rebase that reintroduces the URL, or a patch that
+        # silently stopped applying, must not ship.
+        - name: Assert no third-party favicon URLs remain in the frontend
+          command: grep -rn "google.com/s2/favicons" src
+          args:
+            chdir: "{{ build_dir }}/open-webui"
+          register: favicon_urls
+          changed_when: false
+          failed_when: favicon_urls.rc != 1
+
         # The Dockerfile downloads the embedding, whisper and tiktoken caches
         # into /app/backend/data, which the compose data volume mounts over —
         # so the runtime re-fetches from HuggingFace and Azure blob storage on
@@ -262,6 +273,12 @@
             fi
           args:
             chdir: "{{ build_dir }}/open-webui"
+
+        - name: Assert the model caches were moved out of the data path
+          command: grep -q "/opt/openwebui-cache" Dockerfile
+          args:
+            chdir: "{{ build_dir }}/open-webui"
+          changed_when: false
 
         - name: Build and push with buildx using registry cache
           shell: |
