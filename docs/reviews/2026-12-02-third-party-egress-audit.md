@@ -152,5 +152,7 @@ rg -n 'api\.github\.com/repos/open-webui|huggingface|openaipublic' backend
   letter badge (`SourceBadge.svelte`, shipped as a build patch). No
   third-party request, so there is nothing to cache.
 - **Still open** — W7 (community sharing is on by default), W6 (whatever cloud
-  providers an admin enables in settings), and the egress-policy design, which
-  is still the only item that would catch a new call after an upgrade.
+  providers an admin enables in settings), the egress-policy design (still the
+  only item that would catch a new call after an upgrade), and real site icons:
+  [`todo/security/favicon-proxy.md`](../../todo/security/favicon-proxy.md) covers
+  a first-party cached fetcher to replace the letter badge.

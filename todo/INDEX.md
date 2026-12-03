@@ -30,6 +30,7 @@ Categories: [security](#security) ·
 - [Audit-log story](security/audit-log-story.md)
 - [Intrusion detection system](security/intrusion-detection.md) — no HIDS/NIDS today; hostile process, file, login or network behaviour only surfaces if a human reads the logs. Cover external attackers and malicious users across host, network and Incus layers: per-host sensors on every node including remote hosts, plus an in-cluster network sensor; no user-IP retention beyond the existing nginx/SSH access-log window; scope packet capture separately for detection vs incident response and route findings through Alertmanager/ntfy.
 - [User-data retention lifecycle](security/user-data-retention-lifecycle.md) — user data is spread across Open WebUI, Authentik, ComfyUI, MinerU, Forgejo, the inference gateway, VM disks, caches, logs and backups, each with its own default; inventory the stores, define retention and deletion per data class, make deletion propagate through caches/indexes/backups, and add an audit plus a deletion drill.
+- [Real site icons without a third-party favicon service](security/favicon-proxy.md) — the Google favicon URL in citations is replaced by a local letter badge; a first-party, cached favicon fetcher (with an SSRF guard, since the host comes from retrieved pages) would restore the real icons without disclosing what a reader cites.
 - [Reconsider become usage](security/become-model-audit.md)
 - [core group definition](security/core-group-definition.md)
 
