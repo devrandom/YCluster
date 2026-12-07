@@ -33,9 +33,9 @@ type Healthy interface {
 // DefaultMaxRoutingBodyBytes is the JSON request-body cap used when
 // Config.MaxRoutingBodyBytes is unset or non-positive. Sized for
 // base64-encoded multimodal chat completions: a handful of images
-// plus a prompt envelope blow past 8 MiB, so 32 MiB is the practical
+// plus a prompt envelope blow past 8 MiB, so 64 MiB is the practical
 // floor. Raise via Config if you serve heavier payloads.
-const DefaultMaxRoutingBodyBytes = 32 << 20 // 32 MiB
+const DefaultMaxRoutingBodyBytes = 64 << 20 // 64 MiB
 
 // nearCapFraction is the body-size ratio (relative to the cap) at
 // which the router logs a warning. The router buffers up to the cap

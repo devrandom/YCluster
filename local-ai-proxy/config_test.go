@@ -263,7 +263,7 @@ listen: ":4000"
 
 // TestLoadConfigOrDefaultAppliesMaxRoutingBodyBytesDefault confirms that
 // an unset MaxRoutingBodyBytes is filled in with DefaultMaxRoutingBodyBytes
-// (32 MiB). This is the field operators rely on for raising the cap; a
+// (64 MiB). This is the field operators rely on for raising the cap; a
 // silent zero would mean the router falls back to the same default but
 // in a less observable place (router.maxJSONBodyBytes).
 func TestLoadConfigOrDefaultAppliesMaxRoutingBodyBytesDefault(t *testing.T) {

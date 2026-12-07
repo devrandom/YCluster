@@ -82,7 +82,7 @@ type Config struct {
 
 	// MaxRoutingBodyBytes caps the size of a JSON request body the
 	// router will buffer to find the `model` field. Defaults to
-	// DefaultMaxRoutingBodyBytes (32 MiB). Sized for multimodal
+	// DefaultMaxRoutingBodyBytes (64 MiB). Sized for multimodal
 	// chat-completion requests with base64-encoded images; the
 	// previous hard-coded 8 MiB cap routinely hit for multi-image
 	// prompts. Increase further if you serve heavier payloads.

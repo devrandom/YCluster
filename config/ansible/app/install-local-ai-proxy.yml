@@ -42,6 +42,9 @@
     proxy_max_concurrent_per_user_model: 4
     # Queue depth per (X-User-Id, model). Default 4; 0 disables queueing.
     proxy_max_queued_per_user_model: 4
+    # Max JSON request body buffered to find the `model` field. Keep the
+    # Go default in sync (local-ai-proxy/router.go).
+    proxy_max_routing_body_bytes: 67108864
     # Binary stays in the build output dir on the buildhost (see
     # build-local-ai-proxy.yml).
     proxy_binary_src: /opt/src/local-ai-proxy/bin/local-ai-proxy

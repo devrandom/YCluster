@@ -130,8 +130,8 @@ func TestModelRouterMissingModelField(t *testing.T) {
 func TestModelRouterBodyTooLarge(t *testing.T) {
 	src := &fakeSource{m: map[string][]*url.URL{}}
 	r := NewModelRouter(src)
-	// Pin a small cap so the test stays cheap. Default (32 MiB) would
-	// force the test to allocate ~33 MiB.
+	// Pin a small cap so the test stays cheap. Default (64 MiB) would
+	// force the test to allocate ~65 MiB.
 	const cap = 4096
 	r.MaxRoutingBodyBytes = cap
 	big := strings.NewReader(strings.Repeat("x", cap+1))
