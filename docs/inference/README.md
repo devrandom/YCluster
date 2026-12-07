@@ -34,6 +34,11 @@ deployment-agnostic — no node names, IPs, or account specifics.
   (145.8 tok/s Balanced / 150.6 tok/s DSpark single-stream co-tenanted,
   262K context, image + tool use, correct 130K-token needle). Includes the
   KV-pool measurements, DSpark concurrency cap, and reasoning-effort caveat.
+- [MedGemma 2 26B-A4B on Apple silicon (llama.cpp)](medgemma-2-26b-a4b-macos.md)
+  — Google's Gemma 4 medical MoE (26B total / ~4B active, vision, thinking,
+  tool calling) from the upstream ggml-org Q8_0 GGUF + BF16 mmproj, served by
+  `llama-server` on Metal (~84 tok/s decode, 65K context). Covers the
+  `enable_thinking` per-request toggle and the missing Prometheus discovery.
 
 ## Serving operations
 

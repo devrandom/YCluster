@@ -1,0 +1,219 @@
+---
+# MedGemma 2 26B-A4B (Gemma 4 MoE, 26B total / 4B active) on the macOS
+# inference nodes, served by llama.cpp's llama-server on Metal.
+#
+# Why llama.cpp here: vLLM has no Apple GPU backend, and the GGUF conversion
+# published by ggml-org is upstream and ungated. Q8_0 keeps the quantization
+# loss negligible (~27 GB) and still decodes ~85 tok/s on an M3 Ultra; the
+# model only activates ~4B parameters per token, so a bigger box buys
+# headroom rather than speed.
+#
+# Checkpoint: ggml-org/medgemma-2-26B-A4B-it-GGUF at a pinned revision.
+# Q8_0 for the LM plus the BF16 mmproj (1.2 GB) for vision. The base
+# google/medgemma-2-26B-A4B-it repo is gated; this conversion is not, but the
+# Google Health AI Developer Foundations terms still apply.
+#
+# Lifecycle: ~dev/run-medgemma.sh is exec'd by a com.ycluster.medgemma2
+# LaunchDaemon, so the service starts at boot and restarts on crash. After
+# editing the launch flags, re-run this play (the handler reloads the unit).
+#
+# Thinking: the canonical template defaults to enable_thinking=false, but
+# llama-server starts it enabled ("chat template, thinking = 1"). Clients that
+# send a small max_tokens will otherwise get an empty answer with all budget
+# spent in reasoning_content. Disable per request with:
+#   "chat_template_kwargs": {"enable_thinking": false}
+# (the template variable is enable_thinking; "thinking" is silently ignored.)
+#
+# Gating: per-host `medgemma_enabled: true` in host_vars/<node>.yml. The
+# second play registers the backend with local-ai-proxy on the storage leader,
+# mirroring install-qwen38-abliterated.yml.
+- name: Setup MedGemma 2 on macOS inference nodes
+  hosts: macos
+  become: yes
+  vars:
+    medgemma_repo: ggml-org/medgemma-2-26B-A4B-it-GGUF
+    # Pinned conversion commit. Re-pin deliberately: the repo tracks "main".
+    medgemma_revision: 81e8c820099d82ce84cdc907dcc9618f9749e976
+    medgemma_model_dir: /Users/dev/models/medgemma-2-26b-a4b
+    medgemma_quant_file: medgemma-2-26B-A4B-it-Q8_0.gguf
+    medgemma_quant_sha256: 277c033e71556639ad7bdb1d46af070a8b4c3b68bb2c0c130801b712b251b213
+    medgemma_mmproj_file: mmproj-medgemma-2-26B-A4B-it-BF16.gguf
+    medgemma_mmproj_sha256: f773d51c2cfb97e63503b08d4d4854eb0391c46f393ef9bff2faa35b56ffbe8b
+    medgemma_served_name: medgemma-2-26b-a4b
+    medgemma_port: 9222
+    medgemma_ctx: 65536
+    medgemma_parallel: 2
+    medgemma_log_file: /opt/homebrew/var/log/medgemma2.log
+    medgemma_launcher: /Users/dev/run-medgemma.sh
+  tasks:
+    - name: End play for nodes that have not opted into medgemma
+      meta: end_host
+      when: not (medgemma_enabled | default(false))
+
+    - name: Ensure Homebrew log directory exists
+      file:
+        path: /opt/homebrew/var/log
+        state: directory
+        owner: dev
+        group: admin
+        mode: '0755'
+
+    - name: Ensure model directory exists
+      file:
+        path: "{{ medgemma_model_dir }}"
+        state: directory
+        owner: dev
+        group: admin
+        mode: '0755'
+
+    # ~28 GB total. checksum: makes the task idempotent and verifies the
+    # LFS object (HF's oid is the sha256). Hashing the Q8_0 costs ~70s per
+    # run on an M3 Ultra, so a green run spends about a minute here.
+    - name: Download MedGemma 2 Q8_0 weights
+      get_url:
+        url: >-
+          https://huggingface.co/{{ medgemma_repo }}/resolve/{{ medgemma_revision }}/{{ medgemma_quant_file }}
+        dest: "{{ medgemma_model_dir }}/{{ medgemma_quant_file }}"
+        checksum: "sha256:{{ medgemma_quant_sha256 }}"
+        mode: '0644'
+      become_user: dev
+
+    - name: Download MedGemma 2 vision projector
+      get_url:
+        url: >-
+          https://huggingface.co/{{ medgemma_repo }}/resolve/{{ medgemma_revision }}/{{ medgemma_mmproj_file }}
+        dest: "{{ medgemma_model_dir }}/{{ medgemma_mmproj_file }}"
+        checksum: "sha256:{{ medgemma_mmproj_sha256 }}"
+        mode: '0644'
+      become_user: dev
+
+    - name: Install run-medgemma.sh
+      template:
+        src: templates/medgemma/run-medgemma.sh.j2
+        dest: "{{ medgemma_launcher }}"
+        owner: dev
+        group: admin
+        mode: '0755'
+      notify: restart medgemma service
+
+    - name: Create MedGemma 2 LaunchDaemon plist
+      copy:
+        content: |
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+          	<key>KeepAlive</key>
+          	<true/>
+          	<key>Label</key>
+          	<string>com.ycluster.medgemma2</string>
+          	<key>ProgramArguments</key>
+          	<array>
+          		<string>{{ medgemma_launcher }}</string>
+          	</array>
+          	<key>UserName</key>
+          	<string>dev</string>
+          	<key>GroupName</key>
+          	<string>admin</string>
+          	<key>EnvironmentVariables</key>
+          	<dict>
+          		<key>HOME</key>
+          		<string>/Users/dev</string>
+          		<key>PATH</key>
+          		<string>/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+          	</dict>
+          	<key>RunAtLoad</key>
+          	<true/>
+          	<key>ThrottleInterval</key>
+          	<integer>30</integer>
+          	<key>StandardErrorPath</key>
+          	<string>{{ medgemma_log_file }}</string>
+          	<key>StandardOutPath</key>
+          	<string>{{ medgemma_log_file }}</string>
+          	<key>WorkingDirectory</key>
+          	<string>{{ medgemma_model_dir }}</string>
+          </dict>
+          </plist>
+        dest: /Library/LaunchDaemons/com.ycluster.medgemma2.plist
+        mode: '0644'
+      notify: restart medgemma service
+
+    # The restart handler reloads the unit; flush it before probing so the
+    # health wait covers the process that is actually running now.
+    - name: Apply pending service changes
+      meta: flush_handlers
+
+    # First start loads ~27 GB from disk into unified memory.
+    - name: Wait for llama-server to answer /health
+      uri:
+        url: "http://127.0.0.1:{{ medgemma_port }}/health"
+        status_code: 200
+      register: medgemma_health
+      until: medgemma_health.status == 200
+      retries: 60
+      delay: 5
+      changed_when: false
+      # uri has no check-mode support, so it would not set .status here.
+      when: not ansible_check_mode
+
+  handlers:
+    - name: restart medgemma service
+      shell: |
+        launchctl stop com.ycluster.medgemma2 || true
+        launchctl unload /Library/LaunchDaemons/com.ycluster.medgemma2.plist || true
+        launchctl load /Library/LaunchDaemons/com.ycluster.medgemma2.plist
+
+- name: Register the MedGemma 2 backend with local-ai-proxy
+  hosts: storage
+  become: yes
+  vars:
+    medgemma_backend_host: ""
+    medgemma_backend_url: >-
+      http://{{ medgemma_backend_host }}.xc:{{ hostvars[medgemma_backend_host]['medgemma_port'] | default(9222) }}
+    medgemma_gateway_name: >-
+      {{ hostvars[medgemma_backend_host]['medgemma_served_name'] | default('medgemma-2-26b-a4b') }}
+  tasks:
+    - name: Check if this host is the storage leader
+      shell: mountpoint -q /rbd/user
+      register: medgemma_rbd_user_mounted
+      failed_when: false
+      changed_when: false
+
+    - name: Set storage leader fact
+      set_fact:
+        is_storage_leader: "{{ medgemma_rbd_user_mounted.rc == 0 }}"
+
+    - name: Resolve the MedGemma-enabled macos host
+      set_fact:
+        medgemma_backend_host: >-
+          {{ (groups['macos']
+              | select('in', hostvars.keys())
+              | list)
+             | map('extract', hostvars, 'medgemma_enabled')
+             | zip(groups['macos'] | select('in', hostvars.keys()) | list)
+             | selectattr(0, 'defined')
+             | selectattr(0, 'equalto', true)
+             | map(attribute=1)
+             | first
+             | default('') }}
+      when: is_storage_leader
+
+    - name: Register the MedGemma 2 backend with local-ai-proxy
+      command: >-
+        ycluster inference add {{ medgemma_backend_url }} {{ medgemma_gateway_name }}
+      register: medgemma_proxy_register
+      changed_when: "'added' in medgemma_proxy_register.stdout"
+      when:
+        - is_storage_leader
+        - medgemma_backend_host | length > 0
+        - not ansible_check_mode
+
+    - name: Report registration
+      debug:
+        msg: >-
+          MedGemma 2 backend registered at {{ medgemma_backend_url }}
+          (served: {{ medgemma_gateway_name }})
+      when:
+        - is_storage_leader
+        - medgemma_backend_host | length > 0
+        - not ansible_check_mode

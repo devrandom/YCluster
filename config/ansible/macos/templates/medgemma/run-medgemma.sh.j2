@@ -1,0 +1,33 @@
+#!/bin/bash
+# Launch MedGemma 2 26B-A4B (Gemma 4 MoE) under llama-server on Metal.
+#
+# Rendered by macos/setup-medgemma.yml. Keep the flags here rather than in
+# the LaunchDaemon plist: the plist only execs this script, so a flag bump
+# is a file change + service restart, not a plist rewrite.
+#
+# --jinja        activates the canonical Gemma 4 chat template embedded in
+#                the GGUF (tool calling included).
+# --reasoning-format deepseek
+#                puts the <|channel>thought content in reasoning_content
+#                instead of leaving it inline in message.content.
+# --parallel 2   two slots; the model is ~85% decode-bound on one stream.
+# --ctx-size     65536. The checkpoint supports 262144, but a vibe-check /
+#                clinical-assistant workload does not need the KV overhead.
+set -euo pipefail
+
+MODEL_DIR="{{ medgemma_model_dir }}"
+
+exec /opt/homebrew/bin/llama-server \
+    --model "$MODEL_DIR/{{ medgemma_quant_file }}" \
+    --mmproj "$MODEL_DIR/{{ medgemma_mmproj_file }}" \
+    --alias {{ medgemma_served_name }} \
+    --host 0.0.0.0 \
+    --port {{ medgemma_port }} \
+    --ctx-size {{ medgemma_ctx }} \
+    --parallel {{ medgemma_parallel }} \
+    --n-gpu-layers 999 \
+    --flash-attn on \
+    --jinja \
+    --reasoning-format deepseek \
+    --metrics \
+    --no-warmup

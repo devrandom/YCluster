@@ -60,7 +60,8 @@
     # the defaults applied in the start script. Do not set them here: play
     # vars outrank host vars and would silently ignore per-host overrides.
     # Port map: 9212=b12x, 9216=DS4, 9217=DS4-infernal, 9218=GLM-5.3,
-    # 9219=DS4.1-MoET, 9220=Inkling-2-Mini, 9221=Qwen3.8.
+    # 9219=DS4.1-MoET, 9220=Inkling-2-Mini, 9221=Qwen3.8,
+    # 9222=MedGemma-2 (llama.cpp on macOS, macos/setup-medgemma.yml).
     # GPU fraction: 0.35 is the conservative shared-card default; raise to
     # 0.45 (~43 GiB: weights ~19 GiB + KV ~21 GiB + activation headroom)
     # alongside a single small co-tenant at 0.40 on a 96 GiB card.
