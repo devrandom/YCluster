@@ -123,8 +123,14 @@ podman run -d --name "$CONTAINER" \
   -v /data/comfyui/user:/opt/comfyui/user \
   "$IMAGE" \
   --listen 0.0.0.0 --port "$PORT" \
-  --disable-cuda-malloc
-# NOTE: upstream's 0.36 assets system (--enable-assets) is opt-in and gated to
+  --disable-cuda-malloc \
+  --disable-dynamic-vram
+# NOTE: --disable-dynamic-vram is required on ComfyUI 0.47.3 in this VM:
+# comfy-aimdo 0.6.0's DynamicVRAM poisons the process so the first cuBLAS call
+# fails with CUBLAS_STATUS_ALLOC_FAILED (text-encoder and image models alike).
+# Re-test when comfy-aimdo changes; see docs/design/comfyui-h3.md.
+#
+# NOTE: upstream's assets system (--enable-assets) is opt-in and gated to
 # Comfy Cloud in the shipped frontend; we deploy vanilla. Old outputs are
 # copied under input/legacy-outputs/ on the /data disk for manual access.
 

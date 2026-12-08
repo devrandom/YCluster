@@ -173,7 +173,7 @@ perimeter_software:
     osv_packages: []
     untracked: true
     # package: container image (Python/uv deps)
-    # pin_source: app/install-comfyui.yml comfyui_image_tag 0.30.0 (buildah from source)
+    # pin_source: app/install-comfyui.yml comfyui_image_tag 0.47.3 (buildah from source)
     # manifest: none yet — no container manifest generated for comfyui (untracked today)
   - name: authentik (server + worker)
     # Login/registration and the pre-auth session surface are P0-U (no

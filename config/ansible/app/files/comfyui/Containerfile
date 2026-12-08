@@ -53,16 +53,18 @@ RUN echo "${UV_SHA256}  /uv.tar.gz" | sha256sum -c - \
 # with the unit's bind-mount targets (host model root -> /opt/comfyui/models,
 # NAS user-data roots -> /opt/comfyui/{output,input,user}).
 #
-# COMFYUI_REVISION / COMFYUI_REF: ComfyUI has native MiniMax H3 support since
-# 0.30.0, while the official FastH3 templates require newer core nodes and
-# comfy-kitchen attention. COMFYUI_REVISION is pinned to the exact commit SHA
-# of the v0.36.0 release. buildah's COPY of this ASG layer caches on the
-# literal value, so bumping the SHA forces a rebuild + push. A `--depth 1`
-# clone can't reliably fetch a bare SHA from GitHub, so we fetch by the tag
-# ref (COMFYUI_REF) to bring the commit into the object store, then
-# `git checkout --detach` the pinned SHA.
-ARG COMFYUI_REVISION=ee71d5c4993f29086b27fde1629a945ae48425bf
-ARG COMFYUI_REF=v0.36.0
+# COMFYUI_REVISION / COMFYUI_REF: pinned to the exact commit SHA of the
+# v0.47.3 release. The floor that matters here is 0.38: MiniMax H3 Fun
+# ControlNet-Union 2.0 carries `inpaint_masked_pixel_mode=post_norm`, and
+# pre-0.38 builds accept the patch but silently encode inpaint holes as black
+# instead of the VAE's mid-gray. 0.47.3 also carries the Wan Animate 2,
+# SDPose and Depth Anything 3 nodes the documented workflows use. buildah's
+# COPY of this ASG layer caches on the literal value, so bumping the SHA
+# forces a rebuild + push. A `--depth 1` clone can't reliably fetch a bare
+# SHA from GitHub, so we fetch by the tag ref (COMFYUI_REF) to bring the
+# commit into the object store, then `git checkout --detach` the pinned SHA.
+ARG COMFYUI_REVISION=e99239bf30d448c613b640a05e352dfe41d3834f
+ARG COMFYUI_REF=v0.47.3
 RUN git clone --depth 1 https://github.com/comfyanonymous/ComfyUI /opt/comfyui \
     && git -C /opt/comfyui fetch --depth 1 origin "$COMFYUI_REF" \
     && git -C /opt/comfyui checkout --detach "$COMFYUI_REVISION"

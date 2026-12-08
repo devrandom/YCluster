@@ -36,7 +36,7 @@
     - ../../../ycluster-private/vars/comfyui-hf-token.yml
   vars:
     comfyui_port: 8188
-    comfyui_image_tag: "0.36.0-yc4"
+    comfyui_image_tag: "0.47.3-yc1"
     # Seed script's default MODEL_HOST inside the VM (the dedicated models
     # block device mounted by the inner script).
     comfyui_model_root: /mnt/models
@@ -109,8 +109,8 @@
           dest: /home/dev/.comfyui-vm/comfyui-vm.service
 
     # Models live on a dedicated local-NVMe raw image attached to the VM as a
-    # block device (LABEL=comfymodels). NOT NFS: model loading + the 0.36
-    # asset scanner over NFS caused lockups, and local NVMe is faster. Seeding
+    # block device (LABEL=comfymodels). NOT NFS: model loading + the asset
+    # scanner over NFS caused lockups, and local NVMe is faster. Seeding
     # happens INSIDE the VM (uv + hf download), so no host export is needed.
     - name: Ensure models image directory exists
       file:

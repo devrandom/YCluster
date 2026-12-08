@@ -191,7 +191,8 @@ unchanged.
 
 ### 7. cudaMallocAsync must stay disabled in the ComfyUI VM
 
-ComfyUI 0.36 enables `cudaMallocAsync` by default on torch 2.9, and the
+ComfyUI 0.36 and later (the image is pinned to 0.47.3) enable
+`cudaMallocAsync` by default on torch 2.9, and the
 `Comfy_HunyuanImage3` custom node's memory manager (block swap, RAM-pressure
 cache integration) conflicts with it: the first H3/HunyuanImage cuBLAS matmul
 fails with `CUBLAS_STATUS_ALLOC_FAILED when calling cublasCreate(handle)`,
@@ -205,6 +206,16 @@ all clean, and adding `--disable-cuda-malloc` to the container args (in
 If a future image bump reintroduces the failure, re-check this flag before
 touching VRAM settings or model staging — and change only one variable at a
 time when debugging.
+
+The 0.47.3 bump added a second, allocator-adjacent regression: comfy-aimdo
+0.6.0's DynamicVRAM (`comfy_aimdo.control.init`/`init_devices`) leaves the
+process unable to create a cuBLAS handle, so the first matrix multiply of any
+workflow — text encoding included — dies with `CUBLAS_STATUS_ALLOC_FAILED`.
+It reproduces with a bare `CLIPLoader`/`CLIPTextEncode` graph and disappears
+under `--disable-dynamic-vram`, which `comfyui-vm-inner.sh.j2` now passes
+alongside `--disable-cuda-malloc`. A single 96 GB card needs no dynamic VRAM
+for the staged H3 / Wan families, but re-test DynamicVRAM whenever
+comfy-aimdo is re-pinned.
 
 ## Model assets on host
 
@@ -350,8 +361,9 @@ Still open (blocking first bring-up or external exposure):
       comfy-kitchen's "need pytorch with cu130 or higher" for its optimized
       CUDA backend. Requires a host driver new enough for CUDA 13 (nv4:
       NVIDIA-SMI 610.43.02 / CUDA UMD 13.3). The Containerfile's
-      `COMFYUI_REVISION`/`COMFYUI_REF` pins already tie to `b1693ecb` (the
-      `v0.30.0` tag that first has native H3 nodes).
+      `COMFYUI_REVISION`/`COMFYUI_REF` pins follow the current `v0.47.3` tag
+      (`e99239bf`); 0.38 is the floor for the Fun ControlNet-Union 2.0
+      `inpaint_post_norm` path.
 - [x] Confirm and wire the frontend/frp reverse-proxy rule, incl. the
       WebSocket upgrade path for `/ws`: the `comfy.<domain>` vhost +
       authentik forward-auth (`comfy` / `ycluster-admins` groups) described

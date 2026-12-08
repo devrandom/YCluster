@@ -122,6 +122,30 @@ restart.
 The built-in seeder is fixed. To stage an additional, deployment-specific model
 set, run:
 
+The art-team families live here rather than in the built-in manifest;
+deployment- and studio-specific artifacts are staged from manifests kept in
+sister directories alongside this repo.
+
+- **Wan Animate 2** character animation: base and distilled int8 diffusion
+  models, `clip_vision_h`, the LightX2V step-distill LoRA, and the Wan 2.1
+  bf16 VAE the official graphs load. Templates: *Wan Animate 2: Motion
+  Transfer* and *Wan Animate 2 Distilled*.
+- **MiniMax H3 Fun ControlNet-Union 2.0** in `model_patches/`, plus the
+  **SDPose** pose extractor (wholebody checkpoint + RT-DETR person detector)
+  and **Depth Anything 3** (`mono_large` for the depth templates, `small` for
+  quick previews) in `geometry_estimation/`.
+
+Two details on the ControlNet patch:
+
+- The shipped *MiniMax H3 Fun ControlNet Union* template still points its
+  `ModelPatchLoader` at the 1.0 file; pick the 2.0 file in the node. One
+  checkpoint then covers every control type; `strength` 1.0 is the pose
+  demo's setting.
+- Its inpaint path depends on metadata inside the 2.0 file
+  (`inpaint_masked_pixel_mode=post_norm`), which ComfyUI only honours from
+  0.38 onward. The image is pinned well past that floor; there is no separate
+  config file to stage.
+
 ```bash
 ./run-playbook.sh admin/install-comfyui-extra-models.yml
 ```
