@@ -990,6 +990,46 @@ class VMResizeTests(unittest.TestCase):
         grow.assert_called_once()
 
 
+class VMStopGpuReleaseTests(unittest.TestCase):
+    """A manual stop returns passthrough GPUs unless --keep-gpus is given."""
+
+    def _stop(self, release, gpus=1, type_="virtual-machine"):
+        devices = {f"gpu{i}": {"type": "gpu", "pci": f"0000:0{i}:00.0"}
+                   for i in range(gpus)}
+        devices["eth0"] = {"type": "nic"}
+        info = {"type": type_, "devices": devices}
+        with mock.patch.object(vm, "_incus_stop"), \
+             mock.patch.object(vm, "_record_event_from_record"), \
+             mock.patch.object(vm, "release_gpus",
+                               return_value=gpus) as rel, \
+             mock.patch.object(vm, "desired_get", return_value=None), \
+             mock.patch.object(vm, "_instance_info", return_value=info), \
+             mock.patch("sys.stdout", new_callable=io.StringIO) as out:
+            vm.vm_stop("vm1", release=release)
+        return rel, out.getvalue()
+
+    def test_stop_releases_gpus_by_default(self):
+        rel, out = self._stop(release=True)
+        rel.assert_called_once_with("vm1")
+        self.assertIn("Released 1 GPU(s) to the host pool.", out)
+
+    def test_keep_gpus_leaves_them_attached_and_says_how_to_free_them(self):
+        rel, out = self._stop(release=False)
+        rel.assert_not_called()
+        self.assertIn("Kept 1 GPU(s) attached to 'vm1'", out)
+        self.assertIn("ycluster vm release-gpus vm1", out)
+
+    def test_keep_gpus_without_cards_says_nothing(self):
+        rel, out = self._stop(release=False, gpus=0)
+        rel.assert_not_called()
+        self.assertNotIn("GPU(s)", out)
+
+    def test_release_without_cards_says_nothing(self):
+        rel, out = self._stop(release=True, gpus=0)
+        rel.assert_called_once_with("vm1")
+        self.assertNotIn("GPU(s)", out)
+
+
 class ReconcileStopTests(unittest.TestCase):
     def _test_stop(self, grace, now, mock_stop, issues=None):
         issues = issues if issues is not None else {}
@@ -1011,6 +1051,8 @@ class ReconcileStopTests(unittest.TestCase):
         issues = {'vm1': True}
         vm._reconcile_stop('vm1', grace, now, issues)
         stop.assert_called_once_with('vm1', initiator='scheduler')
+        # vm_stop owns the GPU release; the reconciler must not double it.
+        release.assert_not_called()
         clear.assert_called_once_with(issues, 'vm1')
 
     @mock.patch.object(vm, 'vm_stop')

@@ -342,6 +342,31 @@ Additional users get the same SSH access as the owner (their keys are
 injected into the guest and they can tunnel through the bastion to that
 VM), but the owner remains the billing/accounting identity.
 
+### Passthrough GPUs on stop and start
+
+A VM's passthrough GPUs live as Incus GPU devices on the instance, so a
+stopped VM keeps holding them unless something detaches them. A card held
+by a stopped VM is invisible to `ycluster vm launch` and to the schedule
+page's admission control — it has silently left that host's pool.
+
+- `ycluster vm stop` **returns the VM's GPUs to the host pool** by
+  default, matching a scheduled stop (`vm-reconciler` releases after it
+  stops a VM whose desired state is off).
+- `ycluster vm stop --keep-gpus` leaves them attached, for a maintenance
+  stop/start cycle where another launch must not take the cards in
+  between (e.g. stop → `vm resize` → start).
+- `ycluster vm release-gpus NAME` detaches the cards from a VM that is
+  already stopped — one stopped with `--keep-gpus`, stopped directly with
+  `incus stop`, or stopped before this default existed.
+- `ycluster vm start` re-acquires the VM's registered GPU count from the
+  pool and fails with `needs N more GPU(s)` rather than starting short.
+- `ycluster vm restart` never releases: the guest is down for seconds and
+  keeps the cards it had.
+
+Only the Incus device entries move; the registry keeps the VM's GPU
+count, and released cards stay bound to `vfio-pci`, so another VM can
+take them without any rebinding.
+
 ### etcd layout
 
 - `/cluster/users/<user>` — `{"ssh_keys": [...]}`
@@ -383,6 +408,11 @@ owner addresses are deployment data.
 `ycluster vm resize` overrides the profile root-disk size. The VM is not
 restarted automatically; the new size and filesystem growth take effect on
 the next boot (cloud-init growpart). Grow-only — Incus cannot shrink.
+
+Stop it with `ycluster vm stop NAME --keep-gpus` while you work: a plain
+stop returns its passthrough GPUs to the pool (see
+[Passthrough GPUs on stop and start](#passthrough-gpus-on-stop-and-start)),
+and another launch could take them before you start the VM again.
 
 ## Images
 

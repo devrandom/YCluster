@@ -741,9 +741,6 @@ def _reconcile_stop(name, grace, now, issues):
         try:
             vm_stop(name, initiator="scheduler")
             grace_delete(name)
-            released = release_gpus(name)
-            if released:
-                print(f"  released {released} GPU(s) to the host pool")
             _clear_issue(issues, name)
         except Exception as e:
             print(f"  stop failed (will retry next tick; "
@@ -1188,18 +1185,30 @@ def _warn_desired_conflict(name, action):
     if reason:
         print(f"  NOTE: '{name}' is {reason}.", file=sys.stderr)
 
-def vm_stop(name, billable=None, initiator="cli", release=False):
+def vm_stop(name, billable=None, initiator="cli", release=True):
     _incus_stop(name)
     _record_event_from_record("stop", name, initiator=initiator,
                               billable=billable)
     print(f"Stopped '{name}'.")
-    # Opt-in: hand the passthrough GPUs back to the host pool (the next
-    # start re-acquires via _ensure_gpus_attached). Off by default so a
-    # plain stop keeps the cards for an immediate restart.
+    # Hand the passthrough GPUs back to the host pool (the next start
+    # re-acquires the registered count via _ensure_gpus_attached). This
+    # matches what a scheduled stop does: cards held by a stopped VM are
+    # invisible to `vm launch` and to the schedule page's admission
+    # control, so a forgotten hold silently shrinks the host's pool.
+    # `release=False` (CLI: --keep-gpus) keeps them for a maintenance
+    # stop/start cycle where another launch must not take the cards.
     if release:
         released = release_gpus(name)
-        print(f"Released {released} GPU(s) to the host pool."
-              if released else "No passthrough GPUs to release.")
+        if released:
+            print(f"Released {released} GPU(s) to the host pool.")
+    else:
+        held = sum(1 for dev in ((_instance_info(name) or {})
+                                 .get("devices") or {}).values()
+                   if isinstance(dev, dict) and dev.get("type") == "gpu"
+                   and dev.get("pci"))
+        if held:
+            print(f"Kept {held} GPU(s) attached to '{name}' (--keep-gpus); "
+                  f"return them with 'ycluster vm release-gpus {name}'.")
     if initiator == "cli":
         _warn_desired_conflict(name, "stop")
 

@@ -1,5 +1,6 @@
 """GPU VM hosting and per-user SSH access management."""
 
+import argparse
 from datetime import timedelta
 
 from ..utils import vm_idle
@@ -91,12 +92,20 @@ def register_vm_commands(subparsers):
     sp.add_argument('name')
     sp.add_argument('--bill', action='store_true',
                     help='Mark as billable (owner-requested) rather than admin/debug')
-    sp.add_argument('--release', action='store_true',
-                    help="Also detach the VM's passthrough GPUs back to the "
-                         "host pool (next start re-acquires them). Default: "
-                         "keep them attached for a fast restart.")
+    sp.add_argument('--keep-gpus', dest='keep_gpus', action='store_true',
+                    help="Keep the VM's passthrough GPUs attached to the "
+                         "stopped instance. Default: detach them back to the "
+                         "host pool (like a scheduled stop) so other VMs can "
+                         "use them; the next start re-acquires the registered "
+                         "count. Use this for a maintenance stop/start cycle "
+                         "where no other launch may take the cards.")
+    # Historical alias: stop returned GPUs only when asked before the
+    # default flipped, so scripts that still pass --release keep working.
+    sp.add_argument('--release', dest='keep_gpus', action='store_false',
+                    help=argparse.SUPPRESS)
     sp.set_defaults(func=lambda a: vm.vm_stop(
-        a.name, billable=True if a.bill else None, release=a.release))
+        a.name, billable=True if a.bill else None,
+        release=not a.keep_gpus))
 
     stp = sub.add_parser('start', help='Start a stopped VM')
     stp.add_argument('name')
