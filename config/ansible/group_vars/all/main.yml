@@ -72,6 +72,16 @@ build_cache_dir: ./tmp/build-cache
 # scrape config.
 inference_proxy_metrics_port: 4010
 
+# Inference request-body caps, in bytes — the single source of truth for
+# both local-ai-proxy and the nginx inference vhosts, so the two can't
+# drift (a 413 from whichever is lower is otherwise misleading).
+# local-ai-proxy buffers the body to find the `model` field; JSON and
+# multipart (audio/document uploads) have separate caps, and nginx can't
+# tell them apart, so client_max_body_size takes the larger of the two.
+inference_max_json_body_bytes: 134217728       # 128 MiB
+inference_max_multipart_body_bytes: 209715200  # 200 MiB
+inference_client_max_body_size: "{{ (((inference_max_json_body_bytes, inference_max_multipart_body_bytes) | max) / 1048576) | round(0, 'ceil') | int }}M"
+
 # Karma alert dashboard (docs/design/alert-ui.md). Loopback port on each
 # core node; nginx proxies /karma/ to it and the local Prometheus scrapes
 # its /metrics. Shared by monitoring/install-karma.yml and the scrape config.

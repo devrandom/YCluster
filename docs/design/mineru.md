@@ -266,6 +266,7 @@ Defaults that we accept as-is:
   produces equivalent output across vllm-async-engine (Linux) and
   mlx-engine (macOS). Sample a few real docs through both paths.
 - **Custom body-size tuning** — default `client_max_body_size` is
-  200 MiB. Large textbooks can exceed this; bump nginx
-  (`inference-internal.conf`) and `local-ai-proxy/router.go`
-  (`maxMultipartBodyBytes`) in lockstep.
+  200 MiB, rendered from `inference_max_multipart_body_bytes` in
+  `config/ansible/group_vars/all/main.yml` (which also drives the proxy's
+  `max_multipart_body_bytes`). Large textbooks can exceed this; raise
+  that one var.

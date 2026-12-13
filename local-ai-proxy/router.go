@@ -33,9 +33,9 @@ type Healthy interface {
 // DefaultMaxRoutingBodyBytes is the JSON request-body cap used when
 // Config.MaxRoutingBodyBytes is unset or non-positive. Sized for
 // base64-encoded multimodal chat completions: a handful of images
-// plus a prompt envelope blow past 8 MiB, so 64 MiB is the practical
+// plus a prompt envelope blow past 8 MiB, so 128 MiB is the practical
 // floor. Raise via Config if you serve heavier payloads.
-const DefaultMaxRoutingBodyBytes = 64 << 20 // 64 MiB
+const DefaultMaxRoutingBodyBytes = 128 << 20 // 128 MiB
 
 // nearCapFraction is the body-size ratio (relative to the cap) at
 // which the router logs a warning. The router buffers up to the cap
@@ -43,12 +43,12 @@ const DefaultMaxRoutingBodyBytes = 64 << 20 // 64 MiB
 // to hitting the limit; consider raising it."
 const nearCapFraction = 0.8
 
-// maxMultipartBodyBytes caps how much of a multipart request body we'll
-// buffer. Multipart is used by OpenAI's audio endpoints, where the body
-// is a binary file upload plus a small `model` form field. Sized for
-// roughly a 5-minute 24 kHz/16-bit WAV with overhead; raise via
-// MaxMultipartBodyBytes if you need bigger uploads.
-const maxMultipartBodyBytes = 200 << 20 // 200 MiB
+// DefaultMaxMultipartBodyBytes is the multipart request-body cap used when
+// Config.MaxMultipartBodyBytes is unset or non-positive. Multipart is used
+// by OpenAI's audio (and document) endpoints, where the body is a binary
+// upload plus a small `model` form field. Sized for long audio uploads
+// with overhead; raise via Config if you need bigger uploads.
+const DefaultMaxMultipartBodyBytes = 200 << 20 // 200 MiB
 
 // maxFormFieldBytes caps how many bytes of a single form field's value
 // we'll read. The `model` field is always tiny; this prevents a
@@ -123,6 +123,12 @@ type ModelRouter struct {
 	// Set from Config.MaxRoutingBodyBytes by the caller (main.go).
 	MaxRoutingBodyBytes int64
 
+	// MaxMultipartBodyBytes caps how much of a multipart request body
+	// we'll read. Anything larger is rejected. Zero or negative falls
+	// back to DefaultMaxMultipartBodyBytes. Set from
+	// Config.MaxMultipartBodyBytes by the caller (main.go).
+	MaxMultipartBodyBytes int64
+
 	// Logger receives the "routing body near cap" warning. Nil-safe
 	// (slog.Default when unset).
 	Logger *slog.Logger
@@ -146,6 +152,15 @@ func (m *ModelRouter) maxJSONBodyBytes() int64 {
 		return m.MaxRoutingBodyBytes
 	}
 	return DefaultMaxRoutingBodyBytes
+}
+
+// maxMultipartBytes returns the effective multipart body cap, falling
+// back to DefaultMaxMultipartBodyBytes when the field is unset.
+func (m *ModelRouter) maxMultipartBytes() int64 {
+	if m.MaxMultipartBodyBytes > 0 {
+		return m.MaxMultipartBodyBytes
+	}
+	return DefaultMaxMultipartBodyBytes
 }
 
 // logger returns the configured logger or slog.Default when unset.
@@ -244,11 +259,12 @@ func (m *ModelRouter) routeMultipart(r *http.Request, boundary string, headerMod
 		return nil, errors.New("multipart Content-Type missing boundary")
 	}
 
-	body, err := io.ReadAll(io.LimitReader(r.Body, maxMultipartBodyBytes+1))
+	limit := m.maxMultipartBytes()
+	body, err := io.ReadAll(io.LimitReader(r.Body, limit+1))
 	if err != nil {
 		return nil, fmt.Errorf("read request body: %w", err)
 	}
-	if len(body) > maxMultipartBodyBytes {
+	if int64(len(body)) > limit {
 		return nil, errors.New("request body too large")
 	}
 

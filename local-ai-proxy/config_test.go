@@ -263,7 +263,7 @@ listen: ":4000"
 
 // TestLoadConfigOrDefaultAppliesMaxRoutingBodyBytesDefault confirms that
 // an unset MaxRoutingBodyBytes is filled in with DefaultMaxRoutingBodyBytes
-// (64 MiB). This is the field operators rely on for raising the cap; a
+// (128 MiB). This is the field operators rely on for raising the cap; a
 // silent zero would mean the router falls back to the same default but
 // in a less observable place (router.maxJSONBodyBytes).
 func TestLoadConfigOrDefaultAppliesMaxRoutingBodyBytesDefault(t *testing.T) {
@@ -288,14 +288,31 @@ func TestLoadConfigOrDefaultHonorsMaxRoutingBodyBytes(t *testing.T) {
 listen: ":4000"
 backend:
   url: "http://localhost:8080"
-max_routing_body_bytes: 67108864
+max_routing_body_bytes: 134217728
 `)
 	cfg, err := LoadConfigOrDefault(path, "", "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if cfg.MaxRoutingBodyBytes != 67108864 {
-		t.Errorf("MaxRoutingBodyBytes = %d; want 67108864", cfg.MaxRoutingBodyBytes)
+	if cfg.MaxRoutingBodyBytes != 134217728 {
+		t.Errorf("MaxRoutingBodyBytes = %d; want 134217728", cfg.MaxRoutingBodyBytes)
+	}
+}
+
+// TestLoadConfigOrDefaultAppliesMaxMultipartBodyBytesDefault confirms an
+// unset MaxMultipartBodyBytes falls back to DefaultMaxMultipartBodyBytes.
+func TestLoadConfigOrDefaultAppliesMaxMultipartBodyBytesDefault(t *testing.T) {
+	path := writeTempFile(t, "c.yaml", `
+listen: ":4000"
+backend:
+  url: "http://localhost:8080"
+`)
+	cfg, err := LoadConfigOrDefault(path, "", "")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if cfg.MaxMultipartBodyBytes != DefaultMaxMultipartBodyBytes {
+		t.Errorf("MaxMultipartBodyBytes = %d; want default %d", cfg.MaxMultipartBodyBytes, DefaultMaxMultipartBodyBytes)
 	}
 }
 

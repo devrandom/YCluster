@@ -90,7 +90,7 @@ location = /__auth {
     # from the parent location. Without this, large /v1/ uploads
     # (audio transcription) hit 413 in the auth subrequest before
     # the body is ever proxied upstream.
-    client_max_body_size 200M;
+    client_max_body_size {{ inference_client_max_body_size }};
 }
 
 # Unauthenticated liveness for the inference stack, used by the
@@ -133,8 +133,9 @@ location /v1/ {
     proxy_read_timeout 30m;
 
     # Allow large inputs (embeddings, long prompts, audio uploads to
-    # /v1/audio/transcriptions). Matches inference-internal.conf.
-    client_max_body_size 200M;
+    # /v1/audio/transcriptions). Rendered from the same group_vars/all
+    # value as inference-internal.conf.j2.
+    client_max_body_size {{ inference_client_max_body_size }};
 }
 
 # Anything else on this host bounces to the landing page — no other admin

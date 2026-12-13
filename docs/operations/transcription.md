@@ -63,20 +63,24 @@ changed.
 
 ## Body-size knobs
 
-200 MiB is the max upload size, set in **two** places that must stay
-in lockstep:
+200 MiB is the max upload size. Both caps are set once in
+`config/ansible/group_vars/all/main.yml` and rendered into the nginx
+inference vhosts (`client_max_body_size`, the larger of the two) and the
+local-ai-proxy config:
 
-- nginx `client_max_body_size` in
-  `config/ansible/app/files/inference-internal.conf`.
-- `maxMultipartBodyBytes` in `local-ai-proxy/router.go`.
+- `inference_max_multipart_body_bytes` → proxy
+  `max_multipart_body_bytes` (audio/document uploads).
+- `inference_max_json_body_bytes` → proxy `max_routing_body_bytes` (JSON
+  chat completions).
 
-Bumping one without the other gives misleading 413s.
+Changing the group var is enough — don't hand-edit the rendered nginx
+vhosts or `/etc/local-ai-proxy/config.yaml`.
 
 ## Troubleshooting
 
 | Symptom | Likely cause |
 |---|---|
-| `413 Request Entity Too Large` | Either nginx (`client_max_body_size`) or the proxy (`maxMultipartBodyBytes`) is below the request size. |
+| `413 Request Entity Too Large` | Either nginx (`client_max_body_size`) or the proxy (`max_multipart_body_bytes`) is below the request size. |
 | `no healthy backend for model: whisper-1` | The whisperx container is down or unreachable; check `systemctl --user status whisperx` on the whisperx host and `ycluster inference status` from a storage node. |
 | `Failed to load audio: ffmpeg ... Invalid data` on the server | Upload was 0 bytes (e.g. `curl` without `-L` on a redirect). Verify the source. |
 | Diarization missing from output (no `speaker` keys) | `diarize=true` not sent, or pyannote model missing from `~dev/.cache/huggingface` on the whisperx host. Run `huggingface-cli download pyannote/speaker-diarization-community-1` as dev with a token, then restart the service. |

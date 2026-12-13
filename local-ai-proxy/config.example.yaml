@@ -52,12 +52,12 @@ backend:
 # max_queued_per_user_model: 4
 
 # Max JSON request-body size the router will buffer to find the
-# `model` field (bytes). Defaults to 67108864 (64 MiB) when unset.
+# `model` field (bytes). Defaults to 134217728 (128 MiB) when unset.
 # Sized for multimodal chat-completion requests with base64-encoded
 # images; the previous hard-coded 8 MiB cap routinely hit for
 # multi-image prompts. Increase further if you serve heavier
 # payloads. Multipart audio uploads have a separate 200 MiB cap
-# (see README).
+# (see max_multipart_body_bytes below).
 
 # Conversation affinity. A request carrying a conversation key
 # (X-OpenWebUI-Chat-Id, the body's prompt_cache_key, thread-id,
@@ -73,7 +73,12 @@ backend:
 # while the backend is not busier than any peer; raise it for stronger
 # stickiness.
 # affinity_max_skew: 1
-# max_routing_body_bytes: 67108864
+# max_routing_body_bytes: 134217728
+
+# Max multipart request-body size (bytes). Defaults to 209715200
+# (200 MiB) when unset. Used by audio transcription and document
+# extraction uploads; must not exceed nginx's client_max_body_size.
+# max_multipart_body_bytes: 209715200
 
 # --- Option 3: etcd-backed mappings (hot-reloading) ---
 # The proxy watches the etcd prefix; each key under it is a model name

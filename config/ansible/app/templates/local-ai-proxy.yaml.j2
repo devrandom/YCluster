@@ -18,6 +18,7 @@ backend:
 max_concurrent_per_user_model: {{ proxy_max_concurrent_per_user_model | default(4) | int }}
 max_queued_per_user_model: {{ proxy_max_queued_per_user_model | default(4) | int }}
 
-# JSON request-body cap (bytes). Match the nginx inference vhosts, which
-# allow 200M for audio uploads.
-max_routing_body_bytes: {{ proxy_max_routing_body_bytes | default(67108864) | int }}
+# JSON request-body cap (bytes). Same group_vars/all value that renders
+# nginx's client_max_body_size for the inference vhosts.
+max_routing_body_bytes: {{ proxy_max_routing_body_bytes | default(inference_max_json_body_bytes) | int }}
+max_multipart_body_bytes: {{ inference_max_multipart_body_bytes | int }}

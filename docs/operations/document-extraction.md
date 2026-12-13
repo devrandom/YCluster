@@ -206,21 +206,24 @@ registration changes are needed.
 
 ## Body-size knobs
 
-200 MiB is the default max upload size, set in **two** places that must
-stay in lockstep:
+200 MiB is the default max upload size. Both caps are set once in
+`config/ansible/group_vars/all/main.yml` and rendered into the nginx
+inference vhosts (`client_max_body_size`, the larger of the two) and the
+local-ai-proxy config:
 
-- nginx `client_max_body_size` in
-  `config/ansible/app/files/inference-internal.conf`.
-- `maxMultipartBodyBytes` in `local-ai-proxy/router.go`.
+- `inference_max_multipart_body_bytes` → proxy
+  `max_multipart_body_bytes` (audio/document uploads).
+- `inference_max_json_body_bytes` → proxy `max_routing_body_bytes` (JSON
+  chat completions).
 
-Large textbooks can exceed 200 MiB. Bump both in lockstep, or chunk
-client-side.
+Large textbooks can exceed 200 MiB. Raise the group var and rebuild, or
+chunk client-side.
 
 ## Troubleshooting
 
 | Symptom | Likely cause |
 |---|---|
-| `413 Request Entity Too Large` | Either nginx (`client_max_body_size`) or the proxy (`maxMultipartBodyBytes`) is below the request size. |
+| `413 Request Entity Too Large` | Either nginx (`client_max_body_size`) or the proxy (`max_multipart_body_bytes`) is below the request size. |
 | `404` from `local-ai-proxy` with `unknown model: <name>` | Model not registered. Run `ycluster inference add http://<host>.xc:8000 document-parse`. |
 | `503 no healthy backend for model: document-parse` | The MinerU service is down or unreachable; on macOS check `launchctl list \| grep mineru`, on Linux check `systemctl status mineru-podman` and `ycluster inference status` from a storage node. |
 | `400 Unsupported file type: <ext>` | MinerU rejects non-PDF/DOCX/PPTX/XLSX/images. Convert client-side or use a different model. |

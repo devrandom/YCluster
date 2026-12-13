@@ -250,7 +250,7 @@ func buildYAMLRouter(cfg Config, logger *slog.Logger) (Router, Source, error) {
 	if err := src.Start(context.Background()); err != nil {
 		return nil, nil, err
 	}
-	logger.Info("local-ai-proxy starting", "mode", "yaml", "listen", cfg.Listen, "models", len(cfg.Backends), "max_routing_body_bytes", cfg.MaxRoutingBodyBytes)
+	logger.Info("local-ai-proxy starting", "mode", "yaml", "listen", cfg.Listen, "models", len(cfg.Backends), "max_routing_body_bytes", cfg.MaxRoutingBodyBytes, "max_multipart_body_bytes", cfg.MaxMultipartBodyBytes)
 	return newYAMLModelRouter(cfg, src, logger), src, nil
 }
 
@@ -267,13 +267,14 @@ func buildEtcdRouter(cfg Config, logger *slog.Logger) (Router, Source, error) {
 	}
 	// Log the resolved endpoints (ETCD_HOSTS env wins over YAML), not the
 	// raw YAML field, which is usually empty in production.
-	logger.Info("local-ai-proxy starting", "mode", "etcd", "listen", cfg.Listen, "endpoints", etcdEndpoints(cfg.Etcd), "prefix", cfg.Etcd.Prefix, "max_routing_body_bytes", cfg.MaxRoutingBodyBytes)
+	logger.Info("local-ai-proxy starting", "mode", "etcd", "listen", cfg.Listen, "endpoints", etcdEndpoints(cfg.Etcd), "prefix", cfg.Etcd.Prefix, "max_routing_body_bytes", cfg.MaxRoutingBodyBytes, "max_multipart_body_bytes", cfg.MaxMultipartBodyBytes)
 	return newYAMLModelRouter(cfg, src, logger), src, nil
 }
 
 func newYAMLModelRouter(cfg Config, src Source, logger *slog.Logger) *ModelRouter {
 	r := NewModelRouter(src)
 	r.MaxRoutingBodyBytes = cfg.MaxRoutingBodyBytes
+	r.MaxMultipartBodyBytes = cfg.MaxMultipartBodyBytes
 	r.Logger = logger
 	return r
 }

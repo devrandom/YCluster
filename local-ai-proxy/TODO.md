@@ -150,11 +150,11 @@ Attack surface against backends (authenticated clients → backend):
 
 Multimodal:
 
-- [x] **Raise `maxRoutingBodyBytes` to a config field**, default 64 MiB.
+- [x] **Raise `maxRoutingBodyBytes` to a config field**, default 128 MiB.
       Base64-encoded images bloat request bodies; the old 8 MiB cap
       hits for multi-image requests. Log a warning when a request
       approaches the cap. Streaming-parse-for-model is a bigger change
-      (breaks body replay for retry) — not worth unless the 64 MiB
+      (breaks body replay for retry) — not worth unless the 128 MiB
       default is still too tight.
 
 Observability / testing:

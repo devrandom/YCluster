@@ -82,12 +82,18 @@ type Config struct {
 
 	// MaxRoutingBodyBytes caps the size of a JSON request body the
 	// router will buffer to find the `model` field. Defaults to
-	// DefaultMaxRoutingBodyBytes (64 MiB). Sized for multimodal
+	// DefaultMaxRoutingBodyBytes (128 MiB). Sized for multimodal
 	// chat-completion requests with base64-encoded images; the
 	// previous hard-coded 8 MiB cap routinely hit for multi-image
 	// prompts. Increase further if you serve heavier payloads.
 	// Multipart audio uploads have a separate cap (see router.go).
 	MaxRoutingBodyBytes int64 `yaml:"max_routing_body_bytes,omitempty"`
+
+	// MaxMultipartBodyBytes caps the size of a multipart request body
+	// (audio transcription, document extraction). Defaults to
+	// DefaultMaxMultipartBodyBytes (200 MiB). Must not exceed nginx's
+	// client_max_body_size for the inference vhosts.
+	MaxMultipartBodyBytes int64 `yaml:"max_multipart_body_bytes,omitempty"`
 
 	// Affinity pins conversation-keyed requests to one backend so the
 	// engine's prefix cache stays warm across turns. Unset enables it;
@@ -205,6 +211,9 @@ func LoadConfigOrDefault(configPath, addr, backendURL string) (Config, error) {
 	}
 	if cfg.MaxRoutingBodyBytes <= 0 {
 		cfg.MaxRoutingBodyBytes = DefaultMaxRoutingBodyBytes
+	}
+	if cfg.MaxMultipartBodyBytes <= 0 {
+		cfg.MaxMultipartBodyBytes = DefaultMaxMultipartBodyBytes
 	}
 	if cfg.AuthHealthURL == "" {
 		cfg.AuthHealthURL = DefaultAuthHealthURL

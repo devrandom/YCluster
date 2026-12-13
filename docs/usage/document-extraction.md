@@ -164,8 +164,9 @@ unzip -l report-parse.zip
 ## Limits worth knowing about
 
 - **Upload size**: 200 MiB max per request (nginx `client_max_body_size`
-  + proxy `maxMultipartBodyBytes`). Large textbooks may exceed — bump
-  both in lockstep, or chunk client-side.
+  + proxy `max_multipart_body_bytes`, both rendered from
+  `inference_max_multipart_body_bytes`). Large textbooks may exceed —
+  raise the var, or chunk client-side.
 - **Concurrency**:
   - macOS hosts (m*): clamped to **1 concurrent request** (MinerU
     hard-clamps on `is_mac_environment()`, not on bind — see
