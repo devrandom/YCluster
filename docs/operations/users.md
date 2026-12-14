@@ -190,6 +190,16 @@ An invitation tagged with a project via `invite-project` (or created with
 and — for managers — makes it visible in their outstanding-invites view
 only if the project is one they're authorized for.
 
+Invite URLs start a one-stage `enrollment-entry` flow that redirects
+into the real enrollment flow, replacing any plan left over from an
+earlier invite; authentik otherwise resumes the old plan and ignores
+the new `itoken`
+([authentik#25771](https://github.com/goauthentik/authentik/issues/25771)).
+A single-use invite is consumed when the enrollment flow reaches the
+invitation stage — before the password form is submitted — so an
+abandoned form burns the link. Test invites in a private window, and
+reissue if the invitee abandons the form.
+
 ## Disable / re-enable
 
 Disabling blocks login without removing the account or its data (API keys,

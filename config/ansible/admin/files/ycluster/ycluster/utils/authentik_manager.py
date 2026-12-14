@@ -19,6 +19,7 @@ import requests
 from ..common.etcd_utils import get_etcd_client
 
 ENROLLMENT_FLOW_SLUG = 'enrollment-invitation'
+ENROLLMENT_ENTRY_FLOW_SLUG = 'enrollment-entry'
 TOKEN_ETCD_KEY = '/cluster/config/authentik/bootstrap-token'
 ADMIN_GROUP = 'ycluster-admins'
 MANAGER_GROUP = 'ycluster-managers'
@@ -41,6 +42,17 @@ def _link_base_url():
             "links require one. Set it with 'ycluster https set-domain', or set "
             "YC_AUTHENTIK_LINK_URL to override.")
     return f"https://auth.{value.decode().strip()}"
+
+def _enrollment_link(base_url, token):
+    """Enrollment URL for an invitation token.
+
+    Points at the one-stage `enrollment-entry` flow (see the authentik
+    blueprint), which redirects into the real enrollment flow. Authentik
+    resumes an in-progress plan by flow slug and ignores a new `itoken`
+    (goauthentik/authentik#5073, #25771; still present in 2026.8.5), so
+    starting a different flow first replaces any stale plan and makes the
+    link carry its own token."""
+    return f"{base_url}/if/flow/{ENROLLMENT_ENTRY_FLOW_SLUG}/?itoken={token}"
 
 def _api_token():
     client = get_etcd_client()
@@ -212,7 +224,7 @@ def invite_user(email, name=None, days=7, project=None):
         'expires': (datetime.now(timezone.utc) + timedelta(days=days)).isoformat(),
         'fixed_data': fixed_data,
     })
-    return f"{_link_base_url()}/if/flow/{ENROLLMENT_FLOW_SLUG}/?itoken={invitation['pk']}"
+    return _enrollment_link(_link_base_url(), invitation['pk'])
 
 def users_data():
     """Accounts as a list of dicts (uid, email, name, type, active,
@@ -271,7 +283,7 @@ def invitations_data(projects=None):
         rows.append({
             'email': fixed.get('email', inv['name']),
             'expires': inv['expires'],
-            'url': f"{link_base}/if/flow/{ENROLLMENT_FLOW_SLUG}/?itoken={inv['pk']}",
+            'url': _enrollment_link(link_base, inv['pk']),
             'project_name': project,
         })
     return rows
