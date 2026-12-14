@@ -13,10 +13,16 @@ the 4.7M-token KV pool, and the needle results measured on it.
 
 ## Model
 
-`deepseek-ai/DeepSeek-V4.1-Flash-1017` @ `1bae0e1088993b9b82de08f59de5be5a34e42170`.
-The 1017 checkpoint is a 2026-10-17 weights update to the 0909 launch
-model. Same architecture (`deepseek_v41`), config, tokenizer, and prompt
-format — only weights differ. ~510 GB on disk (48 safetensors shards).
+`deepseek-ai/DeepSeek-V4.1-Flash-1214` @ `1589ebaad349c28fa53ee02584ff0b48c1728522`
+is the deployed checkpoint; the playbook and staging-script defaults point
+at it. It is config-identical to the 1017 update
+(`deepseek-ai/DeepSeek-V4.1-Flash-1017` @ `1bae0e1088993b9b82de08f59de5be5a34e42170`,
+a 2026-10-17 weights update to the 0909 launch model): same architecture
+(`deepseek_v41`), config, tokenizer, and prompt format — only weights
+differ, plus a vision-tower shard re-layout. ~510 GB on disk (48
+safetensors shards). Serving 1214 requires the prompt-encoder override
+described under the MoET deploy checklist; 1017 weights run unchanged on
+the same image and encoder.
 
 This is **not** a weights-only update of our current DS4
 (`DeepSeek-V4-Flash-0731`, model_type `deepseek_v4`). V4.1 is a different

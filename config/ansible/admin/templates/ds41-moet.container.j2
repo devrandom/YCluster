@@ -48,10 +48,10 @@ Environment=TRANSFORMERS_OFFLINE=1
 # host directories because the container is recreated on every start (Quadlet
 # runs `podman run --rm --replace`), and a cache inside the writable layer
 # would be thrown away - each restart would pay the recipe's ~22 min autotune.
-Volume={{ ds41_moet_model_dir | default('/home/dev/models/DeepSeek-V4.1-Flash-1017') }}:/models:ro
+Volume={{ ds41_moet_model_dir | default('/home/dev/models/DeepSeek-V4.1-Flash-1214') }}:/models:ro
 Volume={{ ds41_moet_cache_dir }}:/root/.cache:rw
 Volume={{ ds41_moet_deep_gemm_cache_dir }}:/root/.deep_gemm:rw
-{% if ds41_moet_encoder_override | default(false) %}
+{% if ds41_moet_encoder_override | default(true) %}
 # Vendored post-2026-11-28 prompt encoder over the image's 2026-10-20 copy
 # (see files/ds41-moet-encoder/README.md in the ycluster repo).
 Volume={{ ds41_moet_encoder_dir | default('/home/dev/lib/ds41-moet-encoder') }}/deepseek_v41.py:/usr/local/lib/python3.12/dist-packages/vllm/tokenizers/deepseek_v41.py:ro

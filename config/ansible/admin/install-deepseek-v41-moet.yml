@@ -12,7 +12,7 @@
 # than reading a gateway number as one engine's.
 #
 #   image: ghcr.io/sybil-solutions/vllm-moet-dsv41@sha256:08f61e68… (r13)
-#   weights: deepseek-ai/DeepSeek-V4.1-Flash-1017 @ 1bae0e10…
+#   weights: deepseek-ai/DeepSeek-V4.1-Flash-1214 @ 1589ebaa…
 #
 # Requirements, from the recipe manifest (registry/launches/
 # vllm-moet-deepseek-v4.1-flash-1017-512k-tp4.json upstream):
@@ -34,7 +34,7 @@
 #   index names are driver minor numbers and renumber across reboots and
 #   card hot-plugs, UUIDs do not.
 #   Per-host `ds41_moet_model_dir` / `ds41_moet_port` override the staged
-#   checkpoint directory (default /home/dev/models/DeepSeek-V4.1-Flash-1017)
+#   checkpoint directory (default /home/dev/models/DeepSeek-V4.1-Flash-1214)
 #   and the listening port (default 9219). A host that already holds the
 #   same 1017 checkpoint under another directory name reuses it in place
 #   instead of staging a second 510 GB copy.
@@ -208,7 +208,7 @@
         owner: dev
         group: dev
         mode: '0755'
-      when: ds41_moet_encoder_override | default(false) | bool
+      when: ds41_moet_encoder_override | default(true) | bool
 
     - name: Install the vendored DeepSeek V4.1 prompt encoder
       copy:
@@ -220,7 +220,7 @@
       loop:
         - deepseek_v41
         - deepseek_v41_encoding
-      when: ds41_moet_encoder_override | default(false) | bool
+      when: ds41_moet_encoder_override | default(true) | bool
 
     - name: Ensure cluster lib directory exists for the KV cache pruner
       file:
