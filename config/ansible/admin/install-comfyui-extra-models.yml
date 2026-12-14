@@ -22,6 +22,10 @@
 - name: Stage additional ComfyUI model files
   hosts: nvidia
   become: yes
+  # Deployment-specific credential (gitignored private-repo file); same file
+  # the ComfyUI VM playbook loads. Needed for gated repos in the manifest.
+  vars_files:
+    - ../../../ycluster-private/vars/comfyui-hf-token.yml
   vars:
     comfyui_extra_models_download: true
     comfyui_extra_models_model_root: /mnt/models
