@@ -62,8 +62,8 @@
     # switches below come from the image README.
     ds41_moet_image: "ghcr.io/sybil-solutions/vllm-moet-dsv41@sha256:ef1e28b719025690e24f0d6406b34cbe1a32c50ec7bbba2dc7358a0048c81a4a"
     ds41_moet_image_tag: "ghcr.io/sybil-solutions/vllm-moet-dsv41:df3bd094-r21"
-    ds41_moet_repo: "deepseek-ai/DeepSeek-V4.1-Flash-1017"
-    ds41_moet_revision: "1bae0e1088993b9b82de08f59de5be5a34e42170"
+    ds41_moet_repo: "deepseek-ai/DeepSeek-V4.1-Flash-1214"
+    ds41_moet_revision: "1589ebaad349c28fa53ee02584ff0b48c1728522"
     # Must match the Karmic Kraken profile's name
     # (admin/install-deepseek-v41-flash.yml) so this engine joins the same
     # `deepseek-v4_1-flash` fleet: local-ai-proxy fans out across every
