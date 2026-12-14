@@ -1,0 +1,15 @@
+diff --git a/Dockerfile b/Dockerfile
+--- a/Dockerfile
++++ b/Dockerfile
+@@ -47,6 +47,11 @@
+ RUN git apply /tmp/zulip-certifi.patch && git add uv.lock && \
+     git -c user.email=build@example.invalid -c user.name=build commit -q -m "Security bump: certifi 2026.10.19"
+ 
++# Security bump: django 5.2.20 (CVE-2026-132092).
++COPY zulip-django.patch /tmp/zulip-django.patch
++RUN git apply /tmp/zulip-django.patch && git add uv.lock && \
++    git -c user.email=build@example.invalid -c user.name=build commit -q -m "Security bump: django 5.2.20"
++
+ # Finally, we provision the development environment and build a release tarball
+ RUN SKIP_VENV_SHELL_WARNING=1 ./tools/provision --build-release-tarball-only && \
+     uv run --no-sync ./tools/build-release-tarball docker && \
