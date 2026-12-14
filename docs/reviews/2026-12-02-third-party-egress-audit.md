@@ -2,10 +2,12 @@
 
 Scope: outbound traffic these two services make on their own, i.e. anything a
 user would not expect from "sign in" and "chat". Method: read the pinned
-upstream sources at the versions this repo builds/ships (authentik `2026.8.5`,
-Open WebUI `v0.12.3` + our build patches), then confirm the active paths on the
-running deployment with read-only checks (container sockets, the settings rows,
-the avatar/branding rows, cache directories). Per-instance findings — which
+upstream sources at the versions this repo shipped when the audit ran
+(authentik `2026.8.5`, Open WebUI `v0.12.3` + our build patches); the file and
+line references below are tied to those versions, so re-read them when a
+pinned image moves. Then confirm the active paths on the running deployment
+with read-only checks (container sockets, the settings rows, the
+avatar/branding rows, cache directories). Per-instance findings — which
 switches are on, which endpoints are configured — are in the private repo
 (`docs/security/2026-12-02-third-party-egress-live.md`); this file is the
 repeatable catalog and the switch list.

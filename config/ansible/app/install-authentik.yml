@@ -12,11 +12,11 @@
   hosts: storage
   become: yes
   vars:
-    authentik_version: "2026.8.5"
+    authentik_version: "2026.11.0"
     # Digest pin for the amd64 server image, tracked by osv-feed container
     # manifests; overrides the convenience tag so deploys only change when we
     # deliberately bump the pin (see docs/design/container-image-tracking.md).
-    authentik_image: "ghcr.io/goauthentik/server@sha256:6b924afb97053a27ca3f42f006c920464fb77763558c72219019365db191827b"
+    authentik_image: "ghcr.io/goauthentik/server@sha256:8c0a4d243e1edd6ecb31b3147e9b799a3a85ce8c4d675d1ef1a2de450dec14b1"
     authentik_image_digest: "{{ authentik_image.split('@')[1] }}"
     # The cluster registry caches the pinned image under a digest-suffixed
     # tag, so a re-seed is a new tag for compose and cannot leave an older

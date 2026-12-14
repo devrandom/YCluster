@@ -39,8 +39,8 @@ observes it.
   - `config/ansible/monitoring/container-manifests/zulip.manifest` — **182** PyPI packages from zulip
     12.1 / `7d85fc15` with `--uv-select prod` (mirrors upstream
     `create-production-venv`, which runs `uv sync --only-group=prod`).
-  - `config/ansible/monitoring/container-manifests/authentik.manifest` — **158** PyPI packages from
-    authentik 2026.8.5 / `4ec0d19b98` with `--uv-select base` (web frontend is
+  - `config/ansible/monitoring/container-manifests/authentik.manifest` — **172** PyPI packages from
+    authentik 2026.11.0 / `0973e7e14c` with `--uv-select base` (web frontend is
     baked at build).
   All three re-matched end-to-end against a real PyPI mirror with no dev
   tooling present (see per-image results below).
@@ -67,9 +67,9 @@ observes it.
   `registry.xc:5000/vikunja:2.7.1-3a848c83404d`. Re-match after first deploy.
 - **P3 (authentik digest pin) — done + deployed.** `app/install-authentik.yml`
   pins the amd64 server image by digest
-  (`ghcr.io/goauthentik/server@sha256:6b924afb…`, var `authentik_image`), cached
+  (`ghcr.io/goauthentik/server@sha256:8c0a4d24…`, var `authentik_image`), cached
   under a digest-suffixed registry tag
-  (`registry.xc:5000/authentik:2026.8.5-<digest>`);
+  (`registry.xc:5000/authentik:2026.11.0-<digest>`);
   `files/authentik-compose.yaml` lets `AUTHENTIK_IMAGE` override the whole
   reference (falls back to `:tag`), and `authentik-manager` writes it to the
   compose env like the tag.
@@ -84,7 +84,7 @@ observes it.
 
 | Image | Registry ref today | Source pin | Tier | Runs on |
 |---|---|---|---|---|
-| authentik server+worker | `registry.xc:5000/authentik:2026.8.5-6b924afb9705` | `ghcr.io/goauthentik/server@sha256:6b924afb…` (var `authentik_image`) + `authentik_version: "2026.8.5"` in `app/install-authentik.yml` | P0-A (IdP + authenticated web) | storage nodes |
+| authentik server+worker | `registry.xc:5000/authentik:2026.11.0-8c0a4d243e1e` | `ghcr.io/goauthentik/server@sha256:8c0a4d24…` (var `authentik_image`) + `authentik_version: "2026.11.0"` in `app/install-authentik.yml` | P0-A (IdP + authenticated web) | storage nodes |
 | open-webui | `registry.xc:5000/open-webui-with-plugins:latest` | upstream v0.12.3 `91ea4e34…` + mobile-upload/pillow/certifi/Brotli patches and plugins SHA `746f4b2f…` in `app/build-open-webui.yml` | P0-U (login/static/pre-auth) | storage leader |
 | zulip | `registry.xc:5000/zulip:12.1-0` | docker-zulip `9a0bd360…` + zulip src `7d85fc15…` in `app/build-zulip.yml` | P0-U (login/registration/pre-auth) | storage leader |
 | forgejo | `registry.xc:5000/forgejo:17.0.1-fcd19ff4ebc8-expat2.10.0-openssh10.3_p1-r2` | upstream `codeberg.org/forgejo/forgejo@sha256:fcd19ff4…` (17.0.1) + libexpat/OpenSSH security bumps in `app/build-forgejo.yml` | P0-U (pre-auth git/API) | storage leader |
