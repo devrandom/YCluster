@@ -25,6 +25,13 @@ all:
     # Normally from config/ansible/group_vars (deliberately not loaded here).
     # Supply the non-secret ones the container-safe playbooks need:
     cluster_interface: eth0                          # core.yml value is bare-metal
+    # setup-network-services.yml (imported by base-infra-dev.yml) renders
+    # dnsmasq-main.conf.j2, which needs these from group_vars/all.
+    dnsmasq_upstreams:
+      - 208.67.222.222
+      - 8.8.8.8
+      - 1.1.1.1
+    dnsmasq_upstream_strict_order: false
     # runc 1.3.x has a regression (fd reopening fails in unprivileged nested
     # containers — see CVE-2025-52881) that breaks Docker inside Incus. The
     # dev cluster runs Docker nested in rootless Incus, so downgrade runc to
@@ -54,6 +61,7 @@ all:
     # have one NIC, so the "uplink" is the cluster interface; the health
     # check still proves real egress through it.
     gateway_vip: 10.0.0.254
+    storage_vip: 10.0.0.100
     uplink_interface: eth0
     # etcd client config single-source-of-truth (mirrors group_vars/all/main.yml,
     # which the dev playbooks deliberately don't load). See that file.
