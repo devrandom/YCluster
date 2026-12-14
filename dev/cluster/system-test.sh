@@ -513,15 +513,48 @@ sec_authentik() {
   $SSH "$leader" "$E ycluster user admin $email" >/dev/null || die "ycluster user admin"
   ok "ycluster user admin (group membership via API)"
 
-  # Invitation: creates an enrollment-flow link on the external domain.
-  local invite
-  $SSH "$leader" "$E ycluster user uninvite smoke-invitee@dev.test" >/dev/null 2>&1 || true
-  invite=$($SSH "$leader" "$E ycluster user invite smoke-invitee@dev.test" 2>&1) \
+  # Invitation: the link starts the entry flow, which must replace a plan
+  # left behind by an earlier invite and consume the new token
+  # (authentik#25771).
+  local invite invite_b token_a token_b jar flow_out
+  local email_a=smoke-invitee@dev.test email_b=smoke-invitee2@dev.test
+  $SSH "$leader" "$E ycluster user uninvite $email_a" >/dev/null 2>&1 || true
+  $SSH "$leader" "$E ycluster user uninvite $email_b" >/dev/null 2>&1 || true
+  invite=$($SSH "$leader" "$E ycluster user invite $email_a" 2>&1) \
     || die "ycluster user invite: $invite"
-  echo "$invite" | grep -q 'itoken=' || die "invite printed no enrollment link: $invite"
-  $SSH "$leader" "$E ycluster user uninvite smoke-invitee@dev.test" >/dev/null \
+  echo "$invite" | grep -q 'if/flow/enrollment-entry/?itoken=' \
+    || die "invite printed no enrollment link: $invite"
+  token_a=$(echo "$invite" | sed -n 's/.*itoken=\([0-9a-f-]*\).*/\1/p')
+  [ -n "$token_a" ] || die "invite link has no token: $invite"
+
+  invite_b=$($SSH "$leader" "$E ycluster user invite $email_b" 2>&1) \
+    || die "ycluster user invite (second): $invite_b"
+  token_b=$(echo "$invite_b" | sed -n 's/.*itoken=\([0-9a-f-]*\).*/\1/p')
+  [ -n "$token_b" ] || die "second invite link has no token: $invite_b"
+
+  jar=$($SSH c1 mktemp)
+  flow_out=$($SSH c1 "curl -sS -L -c $jar -b $jar 'http://auth.xc/api/v3/flows/executor/enrollment-invitation/?query=itoken%3D$token_a'") \
+    || { $SSH c1 "rm -f $jar"; die "enrollment executor (first invite) failed"; }
+  echo "$flow_out" | grep -q 'ak-stage-prompt' \
+    || { $SSH c1 "rm -f $jar"; die "first invite did not reach the password prompt"; }
+  flow_out=$($SSH c1 "curl -sS -L -c $jar -b $jar 'http://auth.xc/api/v3/flows/executor/enrollment-entry/?query=itoken%3D$token_b'") \
+    || { $SSH c1 "rm -f $jar"; die "entry executor (second invite) failed"; }
+  echo "$flow_out" | grep -q 'enrollment-invitation' \
+    || { $SSH c1 "rm -f $jar"; die "entry flow did not redirect to enrollment"; }
+  flow_out=$($SSH c1 "curl -sS -L -c $jar -b $jar 'http://auth.xc/api/v3/flows/executor/enrollment-invitation/?query=itoken%3D$token_b'") \
+    || { $SSH c1 "rm -f $jar"; die "enrollment executor (second invite) failed"; }
+  echo "$flow_out" | grep -q 'ak-stage-prompt' \
+    || { $SSH c1 "rm -f $jar"; die "second invite did not reach the password prompt"; }
+  $SSH c1 "rm -f $jar"
+
+  if $SSH "$leader" "$E ycluster user invitations" | grep -q "$email_b"; then
+    die "second invite was not consumed after the entry flow"
+  fi
+  $SSH "$leader" "$E ycluster user uninvite $email_a" >/dev/null \
     || die "ycluster user uninvite"
-  ok "ycluster user invite / uninvite (enrollment link via IdP API)"
+  $SSH "$leader" "$E ycluster user uninvite $email_b" >/dev/null \
+    || die "ycluster user uninvite (second)"
+  ok "ycluster user invite / uninvite (entry flow replaces a stale plan)"
 }
 
 # --------------------------------------------------------------------------
