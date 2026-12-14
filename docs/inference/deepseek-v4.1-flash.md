@@ -167,6 +167,7 @@ so the fleet is N MoET engines behind one model id:
 | Item | Value |
 |---|---|
 | launch id | `vllm-moet-deepseek-v4.1-flash-1017-512k-tp4` |
+| served checkpoint | `deepseek-ai/DeepSeek-V4.1-Flash-1214` @ `1589ebaa…` (config-identical to 1017) |
 | image | `ghcr.io/sybil-solutions/vllm-moet-dsv41@sha256:ef1e28b7…` (r21) |
 | runtime | vLLM nightly df3bd094 + sm_120 steps 1-36, DSpark k=7 |
 | needs | 4× 96 GB sm_120 in one host with GPU P2P; 47 GB host RAM; 520 GB local NVMe |
@@ -391,6 +392,31 @@ That is ~1.6× the recipe manifest's own prefill sweep (8,944 / 9,937 /
 reference box was serving other agent traffic during the sweep, and its
 client was not on the node. Treat 9-11k as the number to quote for the
 recipe, and this host as measuring above it.
+
+### 1214 checkpoint (measured)
+
+The 1214 weights run through the same recipe and the vendored encoder. Same
+harness as the table above (`inference --endpoint http://127.0.0.1:9219 bench
+deepseek-v4_1-flash`), 5 repeats, 128 decode tokens, cold prompts:
+
+| Prompt tokens | TTFT | Prefill tok/s median [min-max] | Decode tok/s median [min-max] |
+|---:|---:|---:|---:|
+| 5.9k | 0.46 s | 12,724 [12,558-13,147] | 199 [166-283] |
+| 11.8k | 0.78 s | 14,986 [14,058-15,275] | 224 [169-282] |
+| 23.1k | 1.56 s | 14,822 [14,447-15,185] | 268 [197-281] |
+| 46.2k | 3.13 s | 14,756 [10,372-15,046] | 157 [117-295] |
+
+A 512-token decode window at 11.8k and 46.2k gives 288 tok/s median at both
+depths (prefill 15.4k / 14.4k); the 128-token decode medians are noisy.
+
+Conditions matter for these numbers. With a busy Unreal render VM on the same
+host (qemu at ~880% CPU on a 16-core box) the same run gave 5.7-11.1k prefill
+and 142-282 decode. The table above is the quiet-host figure, still ~15%
+below the 1017 depth table. The measured host's boot NVMe link is at
+32GT/s x2 (downgraded from the x4 it negotiates at, ~3.2 GB/s direct read) --
+the disk-Engram tables are read over that link on every prefill step, so
+treat the delta as host/link-bound until re-measured on healthy hardware.
+Peak card power during the run was 240-257 W of the 300 W limit.
 
 Prefill saturates the GPUs, so concurrency buys nothing. Cold 32k prefills,
 no shared prefix, two rounds per point:
