@@ -488,6 +488,48 @@ throughput, and pick it from the table above.
    the C1 and conc-8/32 sweep against the Karmic Kraken baseline before
    promoting the gateway key.
 
+### Prompt-encoder override (1214 readiness)
+
+The image's prompt encoder is vLLM's own
+`vllm/tokenizers/deepseek_v41.py` + `deepseek_v41_encoding.py`. The deployed
+base (`nightly-df3bd094`, 2026-10-20) rejects any added-token spelling in
+message text:
+
+```
+Message text contains image special token ...; provide images as image
+content parts.
+```
+
+Upstream fixed this in `6cddaa4dd4` (2026-11-28, "Align with
+`deepseek-recipe`: treat special tokens as plain text when part of user
+messages"): client text encodes the spelling as ordinary text, assistant
+content keeps the eight grounding tokens special, and tool-call arguments go
+through the shared parser. That is the encoding contract
+`DeepSeek-V4.1-Flash-1214` is written against (same architecture, config and
+tensor shapes as 1017; the tokenizer files are byte-identical), and for 1017
+traffic the new code takes the same path as the old one whenever no
+special-token spelling appears.
+
+No published MoET tag ships the fix (repo-main `-r42` still pins the October
+base), so the playbook can vendor the two files over the image's copies
+instead of rebuilding:
+
+- `config/ansible/admin/files/ds41-moet-encoder/` holds them verbatim,
+  pinned to upstream `e07cf4be9f` (2026-12-07, the last commit touching
+  either file); the README there records the sha256s.
+- `admin/install-deepseek-v41-moet.yml` installs them to
+  `/home/dev/lib/ds41-moet-encoder` when `ds41_moet_encoder_override: true`
+  (default false), and the quadlet bind-mounts both files read-only over
+  `/usr/local/lib/python3.12/dist-packages/vllm/tokenizers/`.
+- Rollback is the host-var plus `systemctl --user restart ds41-moet`; the
+  image is unchanged.
+- The gate for the swap is the acceptance probe,
+  `contrib/inference special <model>`: it sends a message containing the
+  image-start spelling, must exit 1 on the old encoder (400) and exit 0 on
+  the new one, and redacts the literal from all output. A plain chat plus one
+  tool call on 1017 afterwards is the regression check that the unchanged
+  path stayed byte-identical.
+
 ## Boot and recovery
 
 The runtime spec is a Quadlet, `templates/ds41-moet.container.j2`, installed
@@ -528,6 +570,9 @@ symlinks. Without them a `.container` file is silently ignored.
 - `config/ansible/admin/templates/ds41-moet-setup.sh.j2` — MoET image/checkpoint staging and JIT cache seeding
 - `config/ansible/admin/templates/ds41-moet.container.j2` — MoET Quadlet (the runtime spec)
 - `config/ansible/admin/files/ds41-moet-kvcache-prune.py` — filesystem KV tier pruner
+- `config/ansible/admin/files/ds41-moet-encoder/` — vendored post-2026-11-28
+  prompt encoder (see "Prompt-encoder override" under the MoET deploy
+  checklist)
 
 ## Scheduler fairness
 

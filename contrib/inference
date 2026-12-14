@@ -55,6 +55,15 @@ Global (before or after the subcommand):
                     and print the extracted markdown. Layout-aware parsing
                     of PDF, DOCX, PPTX, XLSX, images. --format md|json|zip,
                     --model document-parse|mineru-parse.
+  special <model>   Acceptance probe for the DeepSeek V4.1 1214 prompt-
+                    encoding contract: sends a message whose text contains
+                    the image-start special-token spelling. The October
+                    encoder rejects it with a 400 (this is the expected
+                    failure on the current 1017 deploy); the post-2026-11-28
+                    encoder encodes it as plain text and completes. Exit 0
+                    = new contract, exit 1 = old encoder detected, exit 2 =
+                    anything else. The literal is assembled at runtime and
+                    redacted from all output.
 
 Endpoint + bearer token come from config.yml at the repo root via
 contrib/_cluster_config.py. The model id is the first positional argument
@@ -101,7 +110,6 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import _cluster_config
 
 DIM, GREEN, RED, RESET = "\033[2m", "\033[32m", "\033[31m", "\033[0m"
 
@@ -143,6 +151,8 @@ def _load_config(model=None):
     if endpoint:
         token = _DIRECT_TOKEN or os.environ.get("INFERENCE_TOKEN") or None
         return endpoint.rstrip("/"), token
+    import _cluster_config
+
     cfg = _cluster_config.load()
     return cfg.endpoint, cfg.token
 
@@ -278,6 +288,61 @@ def _smoke_has_num(text, n):
     # match the number allowing $, commas, decimals; word-boundary-ish
     return re.search(rf"(?<![\d.]){re.escape(str(n))}(?![\d])",
                      text.replace(",", "")) is not None
+
+
+# -- special-token acceptance probe (`special`) --------------------------------
+
+def _image_start_tag():
+    # Assembled at runtime so the raw literal never appears in this file.
+    return "<" + "\uff5c" + "_".join(("deepseek", "image")) + "\uff5c" + ">"
+
+
+def _redact(text, needle):
+    return text.replace(needle, "<special-token>")
+
+
+def cmd_special(args):
+    parser = argparse.ArgumentParser(
+        prog=f"{sys.argv[0]} special",
+        description="Acceptance probe for the DeepSeek V4.1 1214 "
+                    "prompt-encoding contract.",
+    )
+    parser.add_argument("model")
+    args = parser.parse_args(args)
+    base, key = _load_config(args.model)
+    tag = _image_start_tag()
+    messages = [{
+        "role": "user",
+        "content": ("Repeat verbatim and nothing else the token written "
+                    f"between the brackets: [{tag}]"),
+    }]
+    body = {
+        "model": args.model,
+        "messages": messages,
+        "max_tokens": 16,
+        "temperature": 0.0,
+        "stream": False,
+    }
+    try:
+        data = _post(base, key, "/v1/chat/completions", body, timeout=60)
+    except urllib.error.HTTPError as e:
+        detail = _redact(e.read().decode("utf-8", "replace"), tag)
+        if e.code == 400 and "special token" in detail:
+            print(f"{RED}FAIL — old encoder{RESET}: 400 special-token guard "
+                  f"fired. {detail.strip()[:300]}")
+            return 1
+        print(f"{RED}ERROR{RESET}: unexpected HTTP {e.code}: {detail[:300]}")
+        return 2
+    except Exception as e:  # noqa: BLE001
+        print(f"{RED}ERROR{RESET}: {type(e).__name__}: "
+              f"{_redact(str(e), tag)}")
+        return 2
+    choice = data.get("choices", [{}])[0]
+    content = (choice.get("message", {}) or {}).get("content") or ""
+    shown = _redact(content, tag)[:160]
+    print(f"{GREEN}PASS — new encoder{RESET}: literal accepted as plain "
+          f"text. Reply: {shown!r}")
+    return 0
 
 
 def _smoke_has_word(text, w):
@@ -2365,7 +2430,7 @@ def main():
     if (
         len(argv) < 1
         or argv[0] not in ("chat", "bench", "batch", "fairness", "models",
-                           "image", "smoke", "transcribe", "ocr")
+                           "image", "smoke", "special", "transcribe", "ocr")
     ):
         print(__doc__, file=sys.stderr)
         return 2
@@ -2380,6 +2445,8 @@ def main():
         return cmd_image(rest)
     if sub == "smoke":
         return cmd_smoke(rest)
+    if sub == "special":
+        return cmd_special(rest)
     if sub == "bench":
         return cmd_bench(rest)
     if sub == "batch":

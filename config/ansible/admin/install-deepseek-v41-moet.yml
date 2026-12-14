@@ -201,6 +201,27 @@
         group: dev
         mode: '0755'
 
+    - name: Ensure the DS4.1 MoET encoder override directory exists
+      file:
+        path: "{{ ds41_moet_encoder_dir | default('/home/dev/lib/ds41-moet-encoder') }}"
+        state: directory
+        owner: dev
+        group: dev
+        mode: '0755'
+      when: ds41_moet_encoder_override | default(false) | bool
+
+    - name: Install the vendored DeepSeek V4.1 prompt encoder
+      copy:
+        src: files/ds41-moet-encoder/{{ item }}.py
+        dest: "{{ ds41_moet_encoder_dir | default('/home/dev/lib/ds41-moet-encoder') }}/{{ item }}.py"
+        owner: dev
+        group: dev
+        mode: '0644'
+      loop:
+        - deepseek_v41
+        - deepseek_v41_encoding
+      when: ds41_moet_encoder_override | default(false) | bool
+
     - name: Ensure cluster lib directory exists for the KV cache pruner
       file:
         path: "{{ ds41_moet_kvcache_prune_path | dirname }}"
