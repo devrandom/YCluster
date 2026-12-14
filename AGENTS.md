@@ -31,6 +31,8 @@ election.
   `podman run/stop/restart`, and playbook tasks that trigger them. Changing
   resource limits (`limits.memory`, etc.) counts as resizing. Read-only
   inspection (`incus list`, `podman ps`, logs, config get) is always fine.
+  The local development cluster (`dev/cluster` Incus containers on the local
+  machine) is excluded.
 - **Don't create commits unless explicitly asked.** No commit prefixes; amend
   when fixing recently-committed code.
 - **Never push to `main` without explicit authorization.** Work happens on a
