@@ -132,6 +132,7 @@ func configureHandler(h *Handler, cfg Config, router Router, source Source, heal
 	h.Metrics = metrics
 	h.Affinity = AffinityPolicy{Enabled: cfg.AffinityEnabled(), MaxSkew: cfg.AffinitySkew()}
 	h.Concurrency = NewUserModelLimiter(cfg.UserModelConcurrencyLimit(), cfg.UserModelQueueDepth(), metrics)
+	h.BackendKinds = cfg.BackendKinds
 
 	if es, ok := source.(*EtcdSource); ok {
 		// Hot-reloading union: yaml acl ⊎ inline-per-model + etcd default.

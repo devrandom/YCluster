@@ -107,6 +107,11 @@ type Config struct {
 	// DefaultAffinityMaxSkew (1); 0 pins only while the pinned backend
 	// is not busier than any peer. Raise it for stronger stickiness.
 	AffinityMaxSkew *int `yaml:"affinity_max_skew,omitempty"`
+
+	// BackendKinds optionally overrides the backend family inferred from
+	// /v1/models owned_by, keyed by backend URL. Used when a fork reports
+	// an unexpected owner. Supported values: vllm, sglang, exo, llamacpp.
+	BackendKinds map[string]string `yaml:"backend_kinds,omitempty"`
 }
 
 // AffinityEnabled reports whether conversation affinity is on. It is on

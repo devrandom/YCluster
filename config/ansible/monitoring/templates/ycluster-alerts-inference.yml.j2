@@ -14,6 +14,42 @@ groups:
           summary: "Inference backend {{ $labels.backend }} retrying"
           description: "local-ai-proxy has been failing over from {{ $labels.backend }} at {{ $value | printf \"%.2f\" }} req/s for 10m. Usually config drift, flaky upstream, or a saturated replica."
 
+      # Token accounting should be authoritative for vLLM and SGLang. A
+      # sustained non-zero missing share means streaming usage injection,
+      # response parsing, or backend capability detection is broken (not just
+      # a client canceling a stream). client_disconnected is excluded from both
+      # numerator and denominator, so cancellation traffic cannot dilute a real
+      # reporting gap.
+      - alert: InferenceTokenUsageMissing
+        expr: |
+          (
+            sum by (model, backend, backend_kind) (
+              rate(local_ai_proxy_usage_missing_total{backend_kind=~"vllm|sglang",reason!="client_disconnected"}[10m])
+            )
+            /
+            (
+              (
+                sum by (model, backend, backend_kind) (
+                  rate(local_ai_proxy_usage_requests_total{backend_kind=~"vllm|sglang",result="reported"}[10m])
+                )
+                or
+                0 * sum by (model, backend, backend_kind) (
+                  rate(local_ai_proxy_usage_requests_total{backend_kind=~"vllm|sglang"}[10m])
+                )
+              )
+              +
+              sum by (model, backend, backend_kind) (
+                rate(local_ai_proxy_usage_missing_total{backend_kind=~"vllm|sglang",reason!="client_disconnected"}[10m])
+              )
+            )
+          ) > 0.05
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Token usage missing for {{ $labels.model }} on {{ $labels.backend }} ({{ $labels.backend_kind }})"
+          description: "More than 5% of non-disconnect {{ $labels.backend_kind }} requests for {{ $labels.model }} at {{ $labels.backend }} completed without authoritative token usage for 15m. Check backend_kind detection and whether the backend accepted stream_options.include_usage; see local_ai_proxy_usage_missing_total for the reason breakdown."
+
       # An inference backend is reported as Down (failed health checks).
       # Operator-disabled backends are tracked as state="disabled" and
       # excluded automatically — they're known-out and shouldn't page.

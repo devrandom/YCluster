@@ -689,6 +689,157 @@
           "datasource": {"type": "prometheus", "uid": "${ds}"}
         }
       ]
+    },
+    {
+      "title": "Token usage reporting by backend kind",
+      "type": "timeseries",
+      "datasource": {"type": "prometheus", "uid": "${ds}"},
+      "gridPos": {"h": 9, "w": 12, "x": 12, "y": 49},
+      "id": 26,
+      "description": "Token-eligible request rate split by reported and missing authoritative usage, grouped by backend kind. Missing includes client disconnects; the InferenceTokenUsageMissing alert excludes client_disconnected from both numerator and denominator and only alerts for sustained non-disconnect gaps.",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "custom": {"drawStyle": "line", "lineInterpolation": "linear", "lineWidth": 1, "fillOpacity": 10, "showPoints": "never"}
+        }
+      },
+      "options": {
+        "legend": {"calcs": ["mean", "max"], "displayMode": "table", "placement": "bottom"},
+        "tooltip": {"mode": "multi", "sort": "desc"}
+      },
+      "targets": [
+        {
+          "expr": "sum by (backend_kind, result) (rate(local_ai_proxy_usage_requests_total[5m]))",
+          "legendFormat": "{{backend_kind}} {{result}}",
+          "refId": "A",
+          "datasource": {"type": "prometheus", "uid": "${ds}"}
+        }
+      ]
+    },
+    {
+      "title": "Gateway token rates by model (authoritative)",
+      "type": "timeseries",
+      "datasource": {"type": "prometheus", "uid": "${ds}"},
+      "gridPos": {"h": 9, "w": 12, "x": 0, "y": 58},
+      "id": 27,
+      "description": "Backend-reported input and output tokens/sec captured by the gateway. Input includes cached prefix tokens; output includes reasoning and tool-call tokens. Only committed responses with a valid usage object contribute.",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {"drawStyle": "line", "lineInterpolation": "linear", "lineWidth": 1, "fillOpacity": 0, "showPoints": "never"}
+        }
+      },
+      "options": {
+        "legend": {"calcs": ["mean", "max"], "displayMode": "table", "placement": "bottom"},
+        "tooltip": {"mode": "multi", "sort": "desc"}
+      },
+      "targets": [
+        {
+          "expr": "sum by (model) (rate(local_ai_proxy_input_tokens_total[5m]))",
+          "legendFormat": "input {{model}}",
+          "refId": "A",
+          "datasource": {"type": "prometheus", "uid": "${ds}"}
+        },
+        {
+          "expr": "sum by (model) (rate(local_ai_proxy_output_tokens_total[5m]))",
+          "legendFormat": "output {{model}}",
+          "refId": "B",
+          "datasource": {"type": "prometheus", "uid": "${ds}"}
+        }
+      ]
+    },
+    {
+      "title": "Gateway cached and reasoning tokens/sec by model",
+      "type": "timeseries",
+      "datasource": {"type": "prometheus", "uid": "${ds}"},
+      "gridPos": {"h": 9, "w": 12, "x": 12, "y": 58},
+      "id": 28,
+      "description": "Optional backend-reported subsets: prefix-cache hits and reasoning output tokens. These series only exist when the backend reports the detail object; absence means unknown, not zero.",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {"drawStyle": "line", "lineInterpolation": "linear", "lineWidth": 1, "fillOpacity": 0, "showPoints": "never"}
+        }
+      },
+      "options": {
+        "legend": {"calcs": ["mean", "max"], "displayMode": "table", "placement": "bottom"},
+        "tooltip": {"mode": "multi", "sort": "desc"}
+      },
+      "targets": [
+        {
+          "expr": "sum by (model) (rate(local_ai_proxy_cached_input_tokens_total[5m]))",
+          "legendFormat": "cached input {{model}}",
+          "refId": "A",
+          "datasource": {"type": "prometheus", "uid": "${ds}"}
+        },
+        {
+          "expr": "sum by (model) (rate(local_ai_proxy_reasoning_output_tokens_total[5m]))",
+          "legendFormat": "reasoning output {{model}}",
+          "refId": "B",
+          "datasource": {"type": "prometheus", "uid": "${ds}"}
+        }
+      ]
+    },
+    {
+      "title": "Missing token usage rate (by backend and reason)",
+      "type": "timeseries",
+      "datasource": {"type": "prometheus", "uid": "${ds}"},
+      "gridPos": {"h": 9, "w": 12, "x": 0, "y": 67},
+      "id": 29,
+      "description": "Token-eligible requests with no authoritative usage, grouped by backend kind and reason. client_disconnected is expected user behavior; sustained no_usage_chunk, parse_error, or upstream_error means usage capture or a backend is broken.",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "custom": {"drawStyle": "line", "lineInterpolation": "linear", "lineWidth": 1, "fillOpacity": 20, "stacking": {"mode": "normal"}, "showPoints": "never"}
+        }
+      },
+      "options": {
+        "legend": {"calcs": ["mean", "max"], "displayMode": "table", "placement": "bottom"},
+        "tooltip": {"mode": "multi", "sort": "desc"}
+      },
+      "targets": [
+        {
+          "expr": "sum by (backend, backend_kind, reason) (rate(local_ai_proxy_usage_missing_total[5m]))",
+          "legendFormat": "{{backend}} [{{backend_kind}}/{{reason}}]",
+          "refId": "A",
+          "datasource": {"type": "prometheus", "uid": "${ds}"}
+        }
+      ]
+    },
+    {
+      "title": "Gateway output vs vLLM engine tokens/sec",
+      "type": "timeseries",
+      "datasource": {"type": "prometheus", "uid": "${ds}"},
+      "gridPos": {"h": 9, "w": 12, "x": 12, "y": 67},
+      "id": 30,
+      "description": "Reconciliation overlay: gateway-recorded output tokens/sec vs vLLM engine generation_tokens_total. A persistent gap on a quiet backend with no direct traffic points to usage capture or parsing; direct probes, retried attempts, aborted streams, and speculative decode legitimately differ.",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {"drawStyle": "line", "lineInterpolation": "linear", "lineWidth": 1, "fillOpacity": 0, "showPoints": "never"}
+        },
+        "overrides": [
+          {"matcher": {"id": "byRegexp", "options": "^engine "}, "properties": [{"id": "custom.lineStyle", "value": {"fill": "dash", "dash": [5, 5]}}]}
+        ]
+      },
+      "options": {
+        "legend": {"calcs": ["mean", "max"], "displayMode": "table", "placement": "bottom"},
+        "tooltip": {"mode": "multi", "sort": "desc"}
+      },
+      "targets": [
+        {
+          "expr": "sum by (backend) (rate(local_ai_proxy_output_tokens_total{backend_kind=\"vllm\"}[5m]))",
+          "legendFormat": "gateway {{backend}}",
+          "refId": "A",
+          "datasource": {"type": "prometheus", "uid": "${ds}"}
+        },
+        {
+          "expr": "sum by (backend) (rate(vllm:generation_tokens_total[5m]))",
+          "legendFormat": "engine {{backend}}",
+          "refId": "B",
+          "datasource": {"type": "prometheus", "uid": "${ds}"}
+        }
+      ]
     }
   ],
   "refresh": "15s",

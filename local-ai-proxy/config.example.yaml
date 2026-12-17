@@ -32,6 +32,14 @@ backend:
 #   - model: "qwen3-30b"        # same model, second backend (fan-out later)
 #     api_base: "http://m2.xc:8080"
 
+# Optional overrides for the backend family inferred from /v1/models
+# `owned_by`. Keys are exact backend URLs; values are vllm, sglang, exo,
+# or llamacpp. Use this for forks whose `owned_by` does not identify the
+# engine. Only vllm and sglang receive streaming usage instrumentation;
+# all backends get generic usage extraction when they return it.
+# backend_kinds:
+#   "http://localhost:9220": "sglang"
+
 # Health check interval (how often each unique backend URL gets a
 # GET /v1/models probe). Logs state transitions at INFO/WARN. Zero
 # disables; omit to default to 30s. Only meaningful with `backends`

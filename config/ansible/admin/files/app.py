@@ -2315,7 +2315,17 @@ def model_usage_data():
                     period_start::date AS date,
                     SUM(request_count) AS requests,
                     SUM(total_duration_ms)::float / NULLIF(SUM(request_count),0) AS avg_duration,
-                    SUM(total_bytes_out) AS bytes
+                    SUM(total_bytes_out) AS bytes,
+                    SUM(accounting_requests) AS accounting_requests,
+                    SUM(usage_reported_requests) AS usage_reported_requests,
+                    SUM(usage_missing_requests) AS usage_missing_requests,
+                    SUM(input_tokens) AS input_tokens,
+                    SUM(cached_input_tokens) AS cached_input_tokens,
+                    SUM(cached_input_reported_requests) AS cached_input_reported_requests,
+                    SUM(output_tokens) AS output_tokens,
+                    SUM(reasoning_output_tokens) AS reasoning_output_tokens,
+                    SUM(reasoning_reported_requests) AS reasoning_reported_requests,
+                    SUM(retry_attempts) AS retry_attempts
                 FROM model_usage
                 {where}
                 GROUP BY user_id, model, period_start::date
@@ -2323,7 +2333,17 @@ def model_usage_data():
             ''', params)
             rows = [
                 {'user': str(r[0]), 'model': str(r[1]), 'date': str(r[2]),
-                 'requests': r[3], 'avg_duration': r[4] or 0, 'bytes': r[5]}
+                 'requests': r[3], 'avg_duration': r[4] or 0, 'bytes': r[5] or 0,
+                 'accounting_requests': r[6] or 0,
+                 'usage_reported_requests': r[7] or 0,
+                 'usage_missing_requests': r[8] or 0,
+                 'input_tokens': r[9] or 0,
+                 'cached_input_tokens': r[10] or 0,
+                 'cached_input_reported_requests': r[11] or 0,
+                 'output_tokens': r[12] or 0,
+                 'reasoning_output_tokens': r[13] or 0,
+                 'reasoning_reported_requests': r[14] or 0,
+                 'retry_attempts': r[15] or 0}
                 for r in cur.fetchall()
             ]
     return jsonify(rows)

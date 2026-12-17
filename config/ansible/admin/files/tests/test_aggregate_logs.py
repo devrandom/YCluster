@@ -108,3 +108,265 @@ class RequestLogDecodeTests(unittest.TestCase):
         self.assertIsNone(_stats._request_log_from_json(b'{"MESSAGE": "not json"}'))
         self.assertIsNone(_stats._request_log_from_json(b'{"MESSAGE": "{\\"msg\\": \\"other\\"}"}'))
         self.assertIsNone(_stats._request_log_from_json(b'   '))
+
+
+def _request_entry(**overrides):
+    entry = {
+        'msg': 'request',
+        'time': '2026-08-30T10:00:00Z',
+        'request_id': 'r1',
+        'user': 'a',
+        'model': 'm',
+        'backend': 'http://backend',
+        'backend_kind': 'vllm',
+        'endpoint': '/v1/chat/completions',
+        'stream': True,
+        'status': 200,
+        'outcome': 'completed',
+        'attempts': 1,
+        'duration_ms': 100,
+        'bytes_out': 50,
+        'token_accounting': {
+            'version': 1,
+            'eligible': True,
+            'source': 'backend',
+            'missing_reason': None,
+            'input_tokens': 100,
+            'cached_input_tokens': 0,
+            'output_tokens': 20,
+            'reasoning_output_tokens': None,
+            'total_tokens': 120,
+        },
+    }
+    entry.update(overrides)
+    return entry
+
+
+class BuildEventTests(unittest.TestCase):
+    def test_builds_authoritative_event_and_keeps_reported_zero(self):
+        event = _stats.build_event(_request_entry())
+        self.assertEqual(event['request_id'], 'r1')
+        self.assertTrue(event['eligible'])
+        self.assertEqual(event['usage_source'], 'backend')
+        self.assertEqual(event['input_tokens'], 100)
+        self.assertEqual(event['cached_input_tokens'], 0)
+        self.assertEqual(event['output_tokens'], 20)
+        self.assertIsNone(event['reasoning_output_tokens'])
+        self.assertEqual(event['total_tokens'], 120)
+
+    def test_missing_usage_is_eligible_but_has_null_tokens(self):
+        event = _stats.build_event(_request_entry(token_accounting={
+            'version': 1,
+            'eligible': True,
+            'source': 'missing',
+            'missing_reason': 'client_disconnected',
+            'input_tokens': None,
+            'cached_input_tokens': None,
+            'output_tokens': None,
+            'reasoning_output_tokens': None,
+            'total_tokens': None,
+        }))
+        self.assertTrue(event['eligible'])
+        self.assertEqual(event['usage_source'], 'missing')
+        self.assertEqual(event['missing_reason'], 'client_disconnected')
+        self.assertIsNone(event['input_tokens'])
+
+    def test_without_token_accounting_is_not_applicable(self):
+        entry = _request_entry()
+        entry.pop('token_accounting')
+        event = _stats.build_event(entry)
+        self.assertFalse(event['eligible'])
+        self.assertEqual(event['usage_source'], 'not_applicable')
+        self.assertIsNone(event['input_tokens'])
+
+    def test_missing_source_clears_tokens_and_keeps_reason(self):
+        event = _stats.build_event(_request_entry(token_accounting={
+            'eligible': True,
+            'source': 'missing',
+            'missing_reason': 'parse_error',
+            'input_tokens': 99,
+            'cached_input_tokens': 10,
+            'output_tokens': 1,
+            'reasoning_output_tokens': 0,
+            'total_tokens': 100,
+        }))
+        self.assertTrue(event['eligible'])
+        self.assertEqual(event['usage_source'], 'missing')
+        self.assertEqual(event['missing_reason'], 'parse_error')
+        for field in _stats.TOKEN_FIELDS:
+            self.assertIsNone(event[field])
+
+    def test_backend_source_without_components_is_downgraded_to_missing(self):
+        event = _stats.build_event(_request_entry(token_accounting={
+            'eligible': True,
+            'source': 'backend',
+            'input_tokens': None,
+            'output_tokens': None,
+            'total_tokens': 10,
+        }))
+        self.assertEqual(event['usage_source'], 'missing')
+        for field in _stats.TOKEN_FIELDS:
+            self.assertIsNone(event[field])
+
+    def test_partial_core_components_downgrade_to_missing(self):
+        event = _stats.build_event(_request_entry(token_accounting={
+            'eligible': True,
+            'source': 'backend',
+            'input_tokens': 10,
+            'output_tokens': None,
+            'total_tokens': 10,
+        }))
+        self.assertEqual(event['usage_source'], 'missing')
+        for field in _stats.TOKEN_FIELDS:
+            self.assertIsNone(event[field])
+
+    def test_invalid_core_token_downgrades_entire_report(self):
+        event = _stats.build_event(_request_entry(token_accounting={
+            'eligible': True,
+            'source': 'backend',
+            'input_tokens': -1,
+            'cached_input_tokens': True,
+            'output_tokens': 3,
+        }))
+        self.assertEqual(event['usage_source'], 'missing')
+        self.assertIsNone(event['input_tokens'])
+        self.assertIsNone(event['cached_input_tokens'])
+        self.assertIsNone(event['output_tokens'])
+
+    def test_requires_request_id_model_and_timestamp(self):
+        for overrides in (
+            {'request_id': ''},
+            {'model': ''},
+            {'time': 'not-a-date'},
+        ):
+            self.assertIsNone(_stats.build_event(_request_entry(**overrides)))
+
+
+class BucketEventsTests(unittest.TestCase):
+    def test_accumulates_tokens_coverage_and_retries(self):
+        events = [
+            _stats.build_event(_request_entry(
+                request_id='r1', duration_ms=100, bytes_out=50)),
+            _stats.build_event(_request_entry(
+                request_id='r2', attempts=3, duration_ms=200, bytes_out=60,
+                token_accounting={
+                    'eligible': True, 'source': 'backend',
+                    'input_tokens': 50, 'cached_input_tokens': 10,
+                    'output_tokens': 10, 'reasoning_output_tokens': 5,
+                    'total_tokens': 60,
+                })),
+            _stats.build_event(_request_entry(
+                request_id='r3', token_accounting={
+                    'eligible': True, 'source': 'missing',
+                    'missing_reason': 'client_disconnected',
+                    'input_tokens': None, 'cached_input_tokens': None,
+                    'output_tokens': None, 'reasoning_output_tokens': None,
+                })),
+            _stats.build_event({k: v for k, v in _request_entry(request_id='r4', attempts=0).items()
+                                if k != 'token_accounting'}),
+        ]
+        buckets = _stats.bucket_events(events)
+        self.assertEqual(len(buckets), 1)
+        (_, stats), = buckets
+        self.assertEqual(stats['request_count'], 4)
+        self.assertEqual(stats['accounting_requests'], 3)
+        self.assertEqual(stats['usage_reported_requests'], 2)
+        self.assertEqual(stats['usage_missing_requests'], 1)
+        self.assertEqual(stats['input_tokens'], 150)
+        self.assertEqual(stats['cached_input_tokens'], 10)
+        self.assertEqual(stats['cached_input_reported_requests'], 2)
+        self.assertEqual(stats['output_tokens'], 30)
+        self.assertEqual(stats['reasoning_output_tokens'], 5)
+        self.assertEqual(stats['reasoning_reported_requests'], 1)
+        self.assertEqual(stats['retry_attempts'], 2)
+        self.assertEqual(stats['total_duration_ms'], 500)
+        self.assertEqual(stats['total_bytes_out'], 210)
+
+
+class IdempotentInsertTests(unittest.TestCase):
+    def test_only_newly_inserted_events_are_returned(self):
+        class Cursor:
+            def __init__(self):
+                self.calls = []
+                self.rows = [('r1',), None]
+
+            def execute(self, sql, params=None):
+                self.calls.append((sql, params))
+
+            def fetchone(self):
+                return self.rows.pop(0)
+
+        cur = Cursor()
+        events = [_stats.build_event(_request_entry(request_id='r1')),
+                  _stats.build_event(_request_entry(request_id='r2'))]
+        inserted = _stats.insert_events(cur, events)
+        self.assertEqual([e['request_id'] for e in inserted], ['r1'])
+        self.assertEqual(len(cur.calls), 2)
+        self.assertIn('ON CONFLICT (request_id) DO NOTHING', cur.calls[0][0])
+        self.assertIn('RETURNING request_id', cur.calls[0][0])
+        self.assertEqual(len(cur.calls[0][1]), 21)
+
+
+class HostCursorTests(unittest.TestCase):
+    def test_cursor_is_scoped_by_host(self):
+        self.assertEqual(
+            _stats.host_cursor_key('s1'),
+            '/cluster/stats/model_usage/last_processed_log_time/s1')
+
+    def test_main_does_not_require_leader_and_writes_host_cursor(self):
+        class Etcd:
+            def __init__(self):
+                self.puts = []
+
+            def get(self, key):
+                if key == _stats.ETCD_CREDS_KEY:
+                    return (b'pw', None)
+                return (None, None)
+
+            def put(self, key, value):
+                self.puts.append((key, value))
+
+        class Cursor:
+            def __init__(self):
+                self.calls = []
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def execute(self, sql, params=None):
+                self.calls.append((sql, params))
+
+            def fetchone(self):
+                return ('r1',)
+
+        class Conn:
+            def __init__(self):
+                self.cur = Cursor()
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def cursor(self):
+                return self.cur
+
+            def close(self):
+                pass
+
+        conn = Conn()
+        etcd = Etcd()
+        entry = _request_entry()
+        with mock.patch.object(_stats, 'get_etcd_client', return_value=etcd), \
+                mock.patch.object(_stats, 'host_cursor_key', return_value='cursor/host'), \
+                mock.patch.object(_stats, 'fetch_journal_logs', return_value=[entry]), \
+                mock.patch.object(_stats, 'connect_db', return_value=conn) as connect:
+            _stats.main()
+        connect.assert_called_once_with('pw')
+        self.assertTrue(any('INSERT INTO inference_usage_events' in sql
+                            for sql, _ in conn.cur.calls))
+        self.assertEqual(etcd.puts, [('cursor/host', str(_stats._parse_entry_timestamp(entry)))])

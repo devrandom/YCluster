@@ -26,6 +26,12 @@ type Metrics struct {
 	userRejected *prometheus.CounterVec
 	queueDepth   *prometheus.GaugeVec
 	queueWait    *prometheus.HistogramVec
+	inputTokens  *prometheus.CounterVec
+	cachedTokens *prometheus.CounterVec
+	outputTokens *prometheus.CounterVec
+	reasoningTok *prometheus.CounterVec
+	usageReqs    *prometheus.CounterVec
+	usageMissing *prometheus.CounterVec
 
 	modelHealthy *prometheus.GaugeVec
 	modelEnabled *prometheus.GaugeVec
@@ -100,6 +106,30 @@ func NewMetrics() *Metrics {
 			Help:    "Time a request spent queued for a per-user, per-model concurrency slot before being admitted.",
 			Buckets: []float64{.5, 1, 2.5, 5, 10, 30, 60, 120, 300},
 		}, []string{"model"}),
+		inputTokens: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "local_ai_proxy_input_tokens_total",
+			Help: "Backend-reported prompt/input tokens from authoritative usage objects.",
+		}, []string{"model", "backend", "backend_kind"}),
+		cachedTokens: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "local_ai_proxy_cached_input_tokens_total",
+			Help: "Backend-reported cached input tokens (only incremented when the backend reports cached tokens).",
+		}, []string{"model", "backend", "backend_kind"}),
+		outputTokens: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "local_ai_proxy_output_tokens_total",
+			Help: "Backend-reported completion/output tokens from authoritative usage objects.",
+		}, []string{"model", "backend", "backend_kind"}),
+		reasoningTok: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "local_ai_proxy_reasoning_output_tokens_total",
+			Help: "Backend-reported reasoning output tokens (only incremented when the backend reports them).",
+		}, []string{"model", "backend", "backend_kind"}),
+		usageReqs: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "local_ai_proxy_usage_requests_total",
+			Help: "Token-eligible requests by whether authoritative backend usage was reported or missing.",
+		}, []string{"model", "backend", "backend_kind", "result"}),
+		usageMissing: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "local_ai_proxy_usage_missing_total",
+			Help: "Token-eligible requests with missing authoritative usage, by reason.",
+		}, []string{"model", "backend", "backend_kind", "reason"}),
 		modelHealthy: prometheus.NewGaugeVec(prometheus.GaugeOpts{
 			Name: "local_ai_proxy_model_healthy_backends",
 			Help: "Number of currently-healthy backends serving each model.",
@@ -113,7 +143,7 @@ func NewMetrics() *Metrics {
 			Help: "Number of backends configured for each model (healthy + down + disabled + unknown).",
 		}, []string{"model"}),
 	}
-	reg.MustRegister(m.requests, m.duration, m.ttft, m.retries, m.inflight, m.backendUp, m.backendState, m.routeErrors, m.affinity, m.userRejected, m.queueDepth, m.queueWait, m.modelHealthy, m.modelEnabled, m.modelTotal)
+	reg.MustRegister(m.requests, m.duration, m.ttft, m.retries, m.inflight, m.backendUp, m.backendState, m.routeErrors, m.affinity, m.userRejected, m.queueDepth, m.queueWait, m.inputTokens, m.cachedTokens, m.outputTokens, m.reasoningTok, m.usageReqs, m.usageMissing, m.modelHealthy, m.modelEnabled, m.modelTotal)
 	return m
 }
 
@@ -215,6 +245,38 @@ func (m *Metrics) ObserveUserQueueWait(model string, seconds float64) {
 		return
 	}
 	m.queueWait.WithLabelValues(model).Observe(seconds)
+}
+
+// ObserveTokenUsage records one token-eligible request. Missing usage
+// increments the request/result counters and the reason counter without
+// contributing token totals.
+func (m *Metrics) ObserveTokenUsage(model, backend, kind string, acct *TokenAccounting) {
+	if m == nil || acct == nil || !acct.Eligible {
+		return
+	}
+	kind = normalizeBackendKind(kind)
+	if acct.Source == UsageSourceBackend {
+		m.usageReqs.WithLabelValues(model, backend, kind, "reported").Inc()
+		if acct.InputTokens != nil {
+			m.inputTokens.WithLabelValues(model, backend, kind).Add(float64(*acct.InputTokens))
+		}
+		if acct.CachedInputTokens != nil {
+			m.cachedTokens.WithLabelValues(model, backend, kind).Add(float64(*acct.CachedInputTokens))
+		}
+		if acct.OutputTokens != nil {
+			m.outputTokens.WithLabelValues(model, backend, kind).Add(float64(*acct.OutputTokens))
+		}
+		if acct.ReasoningOutputTokens != nil {
+			m.reasoningTok.WithLabelValues(model, backend, kind).Add(float64(*acct.ReasoningOutputTokens))
+		}
+		return
+	}
+	m.usageReqs.WithLabelValues(model, backend, kind, "missing").Inc()
+	reason := UsageMissingUpstreamError
+	if acct.MissingReason != nil && *acct.MissingReason != "" {
+		reason = *acct.MissingReason
+	}
+	m.usageMissing.WithLabelValues(model, backend, kind, reason).Inc()
 }
 
 // SetBackendState updates both the 0/1 healthy gauge (for simple

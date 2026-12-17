@@ -38,6 +38,10 @@ type BackendHealth struct {
 	State     BackendState
 	LastCheck time.Time
 	Err       string // set when state is Down
+	// Kind is the backend family inferred from /v1/models owned_by or a
+	// configured override. Preserved across transient down states so
+	// usage instrumentation does not lose it after a failed probe.
+	Kind string
 
 	// Models is the list of model IDs the backend reported serving via
 	// /v1/models. nil means the list couldn't be determined (e.g. 401,
@@ -236,7 +240,7 @@ func (hc *HealthChecker) checkAll(ctx context.Context) {
 
 	for k, u := range urls {
 		if hc.Disabled != nil && hc.Disabled.IsDisabled(k) {
-			hc.record(u, StateDisabled, "", nil)
+			hc.record(u, StateDisabled, "", nil, "")
 			continue
 		}
 		hc.checkOne(ctx, u)

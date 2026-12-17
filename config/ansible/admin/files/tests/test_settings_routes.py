@@ -420,6 +420,41 @@ class UsageRouteTests(unittest.TestCase):
                                      headers=ADMIN)
         self.assertEqual(response.get_json(), {"users": [], "models": []})
 
+    def test_model_usage_data_returns_token_and_coverage_fields(self):
+        from datetime import date
+
+        class RowsCursor(FakeCursor):
+            def execute(self, sql, params=None):
+                self.sql = sql
+                self.params = params
+
+            def fetchall(self):
+                return [('a', 'm', date(2026, 1, 1), 10, 123.4, 5000,
+                         9, 8, 1, 1000, 200, 8, 300, 50, 5, 2)]
+
+        class RowsConn(FakeConn):
+            def cursor(self):
+                return RowsCursor()
+
+        with mock.patch.object(appmod, "_usage_stats_cursor",
+                               return_value=(RowsConn(), None, None)):
+            response = self.http.get("/admin/model-usage/data", headers=ADMIN)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json(), [{
+            'user': 'a', 'model': 'm', 'date': '2026-01-01',
+            'requests': 10, 'avg_duration': 123.4, 'bytes': 5000,
+            'accounting_requests': 9,
+            'usage_reported_requests': 8,
+            'usage_missing_requests': 1,
+            'input_tokens': 1000,
+            'cached_input_tokens': 200,
+            'cached_input_reported_requests': 8,
+            'output_tokens': 300,
+            'reasoning_output_tokens': 50,
+            'reasoning_reported_requests': 5,
+            'retry_attempts': 2,
+        }])
+
 
 class UsageWindowTests(unittest.TestCase):
     def test_since_accepts_known_values_only(self):

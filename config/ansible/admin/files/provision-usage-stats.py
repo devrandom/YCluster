@@ -58,6 +58,50 @@ def main():
         UNIQUE(period_start, period_end, user_id, model)
     );""", db='usage_stats', check=True)
 
+    # Token accounting columns (see docs/design/inference-token-accounting.md).
+    # Kept additive so existing rows remain valid with zero coverage.
+    psql("""ALTER TABLE model_usage
+        ADD COLUMN IF NOT EXISTS accounting_requests BIGINT NOT NULL DEFAULT 0,
+        ADD COLUMN IF NOT EXISTS usage_reported_requests BIGINT NOT NULL DEFAULT 0,
+        ADD COLUMN IF NOT EXISTS usage_missing_requests BIGINT NOT NULL DEFAULT 0,
+        ADD COLUMN IF NOT EXISTS input_tokens BIGINT NOT NULL DEFAULT 0,
+        ADD COLUMN IF NOT EXISTS cached_input_tokens BIGINT NOT NULL DEFAULT 0,
+        ADD COLUMN IF NOT EXISTS cached_input_reported_requests BIGINT NOT NULL DEFAULT 0,
+        ADD COLUMN IF NOT EXISTS output_tokens BIGINT NOT NULL DEFAULT 0,
+        ADD COLUMN IF NOT EXISTS reasoning_output_tokens BIGINT NOT NULL DEFAULT 0,
+        ADD COLUMN IF NOT EXISTS reasoning_reported_requests BIGINT NOT NULL DEFAULT 0,
+        ADD COLUMN IF NOT EXISTS retry_attempts BIGINT NOT NULL DEFAULT 0;""",
+         db='usage_stats', check=True)
+
+    psql("""CREATE TABLE IF NOT EXISTS inference_usage_events (
+        request_id TEXT PRIMARY KEY,
+        ts TIMESTAMPTZ NOT NULL,
+        user_id TEXT NOT NULL,
+        model TEXT NOT NULL,
+        backend TEXT,
+        backend_kind TEXT,
+        endpoint TEXT,
+        stream BOOLEAN NOT NULL DEFAULT FALSE,
+        status INT,
+        outcome TEXT,
+        eligible BOOLEAN NOT NULL DEFAULT FALSE,
+        attempts INT NOT NULL DEFAULT 1,
+        duration_ms BIGINT NOT NULL DEFAULT 0,
+        bytes_out BIGINT NOT NULL DEFAULT 0,
+        usage_source TEXT NOT NULL,
+        missing_reason TEXT,
+        input_tokens BIGINT,
+        cached_input_tokens BIGINT,
+        output_tokens BIGINT,
+        reasoning_output_tokens BIGINT,
+        total_tokens BIGINT,
+        recorded_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );""", db='usage_stats', check=True)
+    psql("""CREATE INDEX IF NOT EXISTS inference_usage_events_ts_idx
+            ON inference_usage_events (ts);""", db='usage_stats', check=True)
+    psql("""CREATE INDEX IF NOT EXISTS inference_usage_events_user_ts_idx
+            ON inference_usage_events (user_id, ts);""", db='usage_stats', check=True)
+
     # VM usage accounting (see docs/design/vm-usage-scheduling-accounts.md):
     # vm_events is the billing-authoritative lifecycle log (drained from the
     # etcd queue; etcd_key UNIQUE makes the drain exactly-once); vm_samples

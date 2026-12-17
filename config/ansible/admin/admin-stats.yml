@@ -60,6 +60,7 @@
           [Service]
           Type=oneshot
           EnvironmentFile=/etc/ycluster/etcd-client.env
+          Environment="USAGE_STATS_DB_HOST={{ storage_vip }}"
           Environment="http_proxy="
           Environment="https_proxy="
           Environment="HTTP_PROXY="

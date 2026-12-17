@@ -21,7 +21,22 @@ func (h *Handler) serveHealthz(w http.ResponseWriter, r *http.Request) {
 	if src := h.Health.source; src != nil {
 		models = src.Snapshot()
 	}
-	writeHealthz(w, r, h.Health.Snapshot(), models, auth)
+	writeHealthz(w, r, h.healthSnapshot(), models, auth)
+}
+
+func (h *Handler) healthSnapshot() map[string]BackendHealth {
+	snap := h.Health.Snapshot()
+	for rawURL, rawKind := range h.BackendKinds {
+		bh, ok := snap[rawURL]
+		if !ok {
+			continue
+		}
+		if kind := normalizeBackendKind(rawKind); kind != BackendKindUnknown {
+			bh.Kind = kind
+			snap[rawURL] = bh
+		}
+	}
+	return snap
 }
 
 // serveModelsList renders /v1/models, filtered to the caller's ACL scope.

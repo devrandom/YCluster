@@ -119,13 +119,62 @@ type Handler struct {
 	// Concurrency caps in-flight requests per (X-User-Id, model) and
 	// queues the excess. Nil disables both.
 	Concurrency *UserModelLimiter
+
+	// BackendKinds overrides the kind inferred from /v1/models owned_by,
+	// keyed by backend URL.
+	BackendKinds map[string]string
+
+	injectMu          sync.Mutex
+	injectUnsupported map[string]time.Time
 }
+
+const injectionUnsupportedTTL = 10 * time.Minute
 
 func (h *Handler) currentACL() *ACLConfig {
 	if h.ACLProvider != nil {
 		return h.ACLProvider()
 	}
 	return h.ACL
+}
+
+func (h *Handler) backendKind(u *url.URL) string {
+	if u == nil {
+		return BackendKindUnknown
+	}
+	if raw, ok := h.BackendKinds[u.String()]; ok {
+		if kind := normalizeBackendKind(raw); kind != BackendKindUnknown {
+			return kind
+		}
+	}
+	if h.Health != nil {
+		if bh, ok := h.Health.Snapshot()[u.String()]; ok && bh.Kind != "" {
+			return normalizeBackendKind(bh.Kind)
+		}
+	}
+	return BackendKindUnknown
+}
+
+func (h *Handler) injectionDisabled(backend string) bool {
+	h.injectMu.Lock()
+	defer h.injectMu.Unlock()
+	until, ok := h.injectUnsupported[backend]
+	if !ok {
+		return false
+	}
+	if time.Now().After(until) {
+		delete(h.injectUnsupported, backend)
+		return false
+	}
+	return true
+}
+
+func (h *Handler) markInjectionUnsupported(backend string) {
+	h.injectMu.Lock()
+	defer h.injectMu.Unlock()
+	if h.injectUnsupported == nil {
+		h.injectUnsupported = make(map[string]time.Time)
+	}
+	h.injectUnsupported[backend] = time.Now().Add(injectionUnsupportedTTL)
 }
 
 func NewHandler(router Router) *Handler {
@@ -149,6 +198,8 @@ func NewHandler(router Router) *Handler {
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	modelRouted := h.router.Models() != nil
+	endpoint := r.URL.Path
+	SetRequestEndpoint(r.Context(), endpoint)
 
 	// Operator endpoint: current backend health states + per-model rollup.
 	if r.Method == http.MethodGet && r.URL.Path == "/healthz" {
@@ -172,6 +223,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if modelRouted && !strings.HasPrefix(r.URL.Path, "/v1/") {
 		writeOpenAIError(w, http.StatusNotFound, "not_found_error",
 			"unknown endpoint: "+r.URL.Path)
+		SetRequestOutcome(r.Context(), OutcomeRejected)
 		return
 	}
 
@@ -180,14 +232,20 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	route, err := h.router.Route(r)
 	if route != nil {
 		SetRequestModel(r.Context(), route.Model)
+		SetRequestStream(r.Context(), route.Stream)
 	}
 	if h.handleRouteError(w, r, err) {
+		SetRequestOutcome(r.Context(), OutcomeRejected)
 		return
 	}
 
 	if release, ok := h.admitRequest(w, r, route.Model); ok {
 		defer release()
-		h.dispatch(w, r, route)
+		h.dispatch(w, r, route, buildUsagePlan(r, route, endpoint))
+	} else if r.Context().Err() != nil {
+		SetRequestOutcome(r.Context(), OutcomeClientDisconnected)
+	} else {
+		SetRequestOutcome(r.Context(), OutcomeRejected)
 	}
 }
 
@@ -223,10 +281,17 @@ func classifyRouteError(err error) string {
 // Every retryable failure fires a Probe at that backend so the health
 // checker re-verifies out-of-band. A 4xx is a "the backend answered";
 // the probe decides if that backend stays routable.
-func (h *Handler) dispatch(w http.ResponseWriter, r *http.Request, route *RouteResult) {
+func (h *Handler) dispatch(w http.ResponseWriter, r *http.Request, route *RouteResult, plan *usagePlan) {
 	remaining := route.Candidates
 	for len(remaining) > 0 {
 		if r.Context().Err() != nil {
+			if plan != nil && plan.eligible && requestAttempts(r.Context()) > 0 {
+				backend, kind := requestLastBackend(r.Context())
+				h.finishUsage(r, plan, route.Model, backend, kind, OutcomeClientDisconnected,
+					newMissingAccounting(UsageMissingClientDisconnected))
+			} else {
+				SetRequestOutcome(r.Context(), OutcomeClientDisconnected)
+			}
 			return
 		}
 		backend, affinity := PickBackendAffinity(remaining, h.loadRead(), route.AffinityKey, h.Affinity)
@@ -240,7 +305,7 @@ func (h *Handler) dispatch(w http.ResponseWriter, r *http.Request, route *RouteR
 		}
 		lastTry := len(remaining) == 0 || route.Body == nil
 
-		if done := h.tryOnce(w, r, route.Model, route.Stream, backend, route.Body, lastTry); done {
+		if done := h.tryOnce(w, r, route, plan, backend, route.Body, lastTry); done {
 			return
 		}
 	}
@@ -250,8 +315,11 @@ func (h *Handler) dispatch(w http.ResponseWriter, r *http.Request, route *RouteR
 // response was committed to the client or if we emitted a terminal
 // error; done=false signals "try the next candidate". When lastTry
 // is true the response (success or failure) is committed verbatim.
-func (h *Handler) tryOnce(w http.ResponseWriter, r *http.Request, model string, stream bool, backend *url.URL, bodyBytes []byte, lastTry bool) bool {
+func (h *Handler) tryOnce(w http.ResponseWriter, r *http.Request, route *RouteResult, plan *usagePlan, backend *url.URL, bodyBytes []byte, lastTry bool) bool {
+	model := route.Model
+	stream := route.Stream
 	backendStr := backend.String()
+	kind := h.backendKind(backend)
 	start := time.Now()
 	if h.Load != nil {
 		h.Load.Inc(backendStr)
@@ -262,48 +330,107 @@ func (h *Handler) tryOnce(w http.ResponseWriter, r *http.Request, model string, 
 		}()
 	}
 
-	// Use *bytes.Reader (not NopCloser) so Go's http client detects the
-	// type and sets req.ContentLength. Without this, the body goes out
-	// chunked, which some backends reject with EOF.
-	var upstreamBody io.Reader
-	if bodyBytes != nil {
-		upstreamBody = bytes.NewReader(bodyBytes)
-	} else {
-		upstreamBody = r.Body
-	}
-
-	target := *backend
-	target.Path = joinPath(target.Path, r.URL.Path)
-	target.RawQuery = r.URL.RawQuery
-
-	// Cancel the owned upstream context rather than draining a retryable
-	// body; keep-alives are disabled, so the drain would serve no reuse.
-	upstreamCtx, cancel := context.WithCancel(r.Context())
-	defer cancel()
-	upstream, err := http.NewRequestWithContext(upstreamCtx, r.Method, target.String(), upstreamBody)
-	if err != nil {
-		h.logger.Warn("build upstream request failed", "err", err.Error())
-		writeOpenAIError(w, http.StatusInternalServerError, "api_error", "failed to build upstream request")
-		return true
-	}
-	copyHeaders(upstream.Header, r.Header)
-
-	resp, err := h.client.Do(upstream)
-	if err != nil {
-		if r.Context().Err() != nil {
-			return true // client went away
+	// send performs one upstream HTTP request. Use *bytes.Reader (not
+	// NopCloser) so Go's http client detects the type and sets
+	// req.ContentLength; without this, the body goes out chunked, which
+	// some backends reject with EOF.
+	send := func(sendBody []byte) (*http.Response, context.CancelFunc, bool, error) {
+		noteRequestAttempt(r.Context(), backendStr, kind)
+		upstreamCtx, cancel := context.WithCancel(r.Context())
+		var upstreamBody io.Reader
+		if sendBody != nil {
+			upstreamBody = bytes.NewReader(sendBody)
+		} else {
+			upstreamBody = r.Body
 		}
-		h.probe(backend)
-		h.Metrics.ObserveAttempt(model, backendStr, 0, false, 0)
-		if lastTry {
-			h.logger.Warn("upstream transport error", "err", err.Error(), "backend", backendStr)
-			writeOpenAIError(w, http.StatusBadGateway, "api_error", "upstream backend unreachable")
+		target := *backend
+		target.Path = joinPath(target.Path, r.URL.Path)
+		target.RawQuery = r.URL.RawQuery
+		upstream, buildErr := http.NewRequestWithContext(upstreamCtx, r.Method, target.String(), upstreamBody)
+		if buildErr != nil {
+			cancel()
+			return nil, nil, true, buildErr
+		}
+		copyHeaders(upstream.Header, r.Header)
+		if plan != nil && plan.eligible {
+			// The usage parser needs uncompressed JSON/SSE. Identity is
+			// always acceptable content negotiation for these requests.
+			upstream.Header.Set("Accept-Encoding", "identity")
+		}
+		resp, err := h.client.Do(upstream)
+		if err != nil {
+			cancel()
+			return nil, nil, false, err
+		}
+		return resp, cancel, false, nil
+	}
+
+	useInjected := false
+	if bodyBytes != nil && plan != nil && plan.eligible && plan.stream &&
+		(kind == BackendKindVLLM || kind == BackendKindSGLang) && !h.injectionDisabled(backendStr) &&
+		plan.prepareInjection(bodyBytes) && plan.injected && plan.injectBody != nil {
+		useInjected = true
+	}
+	sentBody := bodyBytes
+	if useInjected {
+		sentBody = plan.injectBody
+	}
+
+	var resp *http.Response
+	var cancel context.CancelFunc
+	rejectedInjectionStatus := 0
+	for {
+		var buildErr bool
+		var err error
+		resp, cancel, buildErr, err = send(sentBody)
+		if buildErr {
+			h.logger.Warn("build upstream request failed", "err", err.Error())
+			writeOpenAIError(w, http.StatusInternalServerError, "api_error", "failed to build upstream request")
+			h.finishUsage(r, plan, model, backendStr, kind, OutcomeUpstreamError,
+				newMissingAccounting(UsageMissingUpstreamError))
 			return true
 		}
-		h.logger.Info("upstream transport error, retrying", "err", err.Error(), "backend", backendStr)
-		h.Metrics.ObserveRetry(backendStr, "transport_error")
-		return false
+		if err != nil {
+			if r.Context().Err() != nil {
+				h.finishUsage(r, plan, model, backendStr, kind, OutcomeClientDisconnected,
+					newMissingAccounting(UsageMissingClientDisconnected))
+				return true // client went away
+			}
+			h.probe(backend)
+			h.Metrics.ObserveAttempt(model, backendStr, 0, false, 0)
+			if lastTry {
+				h.logger.Warn("upstream transport error", "err", err.Error(), "backend", backendStr)
+				writeOpenAIError(w, http.StatusBadGateway, "api_error", "upstream backend unreachable")
+				h.finishUsage(r, plan, model, backendStr, kind, OutcomeUpstreamError,
+					newMissingAccounting(UsageMissingUpstreamError))
+				return true
+			}
+			h.logger.Info("upstream transport error, retrying", "err", err.Error(), "backend", backendStr)
+			h.Metrics.ObserveRetry(backendStr, "transport_error")
+			return false
+		}
+		if useInjected && (resp.StatusCode == http.StatusBadRequest || resp.StatusCode == http.StatusUnprocessableEntity) {
+			resp.Body.Close()
+			cancel()
+			rejectedInjectionStatus = resp.StatusCode
+			useInjected = false
+			sentBody = bodyBytes
+			continue
+		}
+		if rejectedInjectionStatus != 0 {
+			if resp.StatusCode != http.StatusBadRequest && resp.StatusCode != http.StatusUnprocessableEntity {
+				h.markInjectionUnsupported(backendStr)
+				h.logger.Info("backend rejected stream usage injection; original body accepted",
+					"backend", backendStr, "rejected_status", rejectedInjectionStatus,
+					"status", resp.StatusCode)
+			} else {
+				h.logger.Info("original body also rejected after stream usage injection",
+					"backend", backendStr, "status", resp.StatusCode)
+			}
+		}
+		break
 	}
+	defer cancel()
 	defer resp.Body.Close()
 
 	if retryableStatus(resp.StatusCode) && !lastTry {
@@ -317,16 +444,111 @@ func (h *Handler) tryOnce(w http.ResponseWriter, r *http.Request, model string, 
 
 	copyHeaders(w.Header(), resp.Header)
 	w.WriteHeader(resp.StatusCode)
-	ttftReader := newTTFTReader(resp.Body, start)
-	_ = streamBody(w, ttftReader)
+
+	tokenSuccess := resp.StatusCode >= 200 && resp.StatusCode < 300
+	rawBody := newTTFTReader(resp.Body, start)
+	var bodyReader io.Reader = rawBody
+	var sse *sseUsageReader
+	var jsonScan *jsonUsageScanner
+	contentEncoding := strings.TrimSpace(strings.ToLower(resp.Header.Get("Content-Encoding")))
+	parseableEncoding := contentEncoding == "" || contentEncoding == "identity"
+	mediaType := responseMediaType(resp)
+	if plan != nil && plan.eligible && tokenSuccess && parseableEncoding {
+		switch {
+		case mediaType == "text/event-stream":
+			suppress := useInjected && plan.injected && !plan.clientRequestedUsage
+			sse = newSSEUsageReader(rawBody, suppress, plan.endpoint == "/v1/responses")
+			bodyReader = sse
+		case isJSONMediaType(mediaType):
+			jsonScan = newJSONUsageScanner()
+			bodyReader = &usageTapReader{inner: rawBody, onBytes: jsonScan.Write}
+		}
+	}
+
+	copyErr := streamBody(w, bodyReader)
 	committed := resp.StatusCode < 400
 	h.Metrics.ObserveAttempt(model, backendStr, resp.StatusCode, committed, time.Since(start).Seconds())
 	if committed {
-		if ttft, ok := ttftReader.TTFT(); ok {
+		if ttft, ok := rawBody.TTFT(); ok {
 			h.Metrics.ObserveTTFT(model, backendStr, strconv.FormatBool(stream), ttft.Seconds())
 		}
 	}
+
+	outcome := OutcomeCompleted
+	if r.Context().Err() != nil {
+		outcome = OutcomeClientDisconnected
+	} else if copyErr != nil || resp.StatusCode >= 400 {
+		outcome = OutcomeUpstreamError
+	}
+
+	var acct *TokenAccounting
+	if plan != nil && plan.eligible {
+		var jsonParseErr bool
+		if outcome == OutcomeCompleted {
+			if sse != nil {
+				acct = sse.Usage()
+			}
+			if acct == nil && jsonScan != nil {
+				acct, jsonParseErr = jsonScan.Result()
+			}
+		}
+		if acct == nil {
+			reason := UsageMissingNoUsage
+			switch {
+			case outcome == OutcomeClientDisconnected:
+				reason = UsageMissingClientDisconnected
+			case outcome == OutcomeUpstreamError:
+				reason = UsageMissingUpstreamError
+			case tokenSuccess && !parseableEncoding:
+				reason = UsageMissingParseError
+			case sse != nil:
+				if sse.ParseError() {
+					reason = UsageMissingParseError
+				} else {
+					reason = UsageMissingNoUsageChunk
+				}
+			case jsonScan != nil:
+				if jsonParseErr {
+					reason = UsageMissingParseError
+				}
+			case tokenSuccess:
+				reason = UsageMissingParseError
+			}
+			acct = newMissingAccounting(reason)
+		}
+	}
+	h.finishUsage(r, plan, model, backendStr, kind, outcome, acct)
 	return true
+}
+
+func (h *Handler) finishUsage(r *http.Request, plan *usagePlan, model, backend, kind, outcome string, acct *TokenAccounting) {
+	SetRequestOutcome(r.Context(), outcome)
+	if plan == nil || !plan.eligible {
+		return
+	}
+	if acct == nil {
+		reason := UsageMissingUpstreamError
+		if outcome == OutcomeClientDisconnected {
+			reason = UsageMissingClientDisconnected
+		}
+		acct = newMissingAccounting(reason)
+	}
+	if acct.Source == UsageSourceBackend && acct.InputTokens != nil && acct.OutputTokens != nil &&
+		acct.TotalTokens != nil && *acct.InputTokens+*acct.OutputTokens != *acct.TotalTokens {
+		requestID := ""
+		if info := reqInfoFrom(r.Context()); info != nil {
+			requestID = info.requestID
+		}
+		h.logger.Warn("backend usage total mismatch",
+			"request_id", requestID,
+			"model", model,
+			"backend", backend,
+			"input_tokens", *acct.InputTokens,
+			"output_tokens", *acct.OutputTokens,
+			"total_tokens", *acct.TotalTokens)
+	}
+	SetRequestTokenAccounting(r.Context(), acct)
+	h.Metrics.ObserveTokenUsage(model, backend, kind, acct)
 }
 
 // retryableStatus reports whether an upstream status is worth retrying

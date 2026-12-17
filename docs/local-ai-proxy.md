@@ -237,6 +237,33 @@ rejections, also logged at INFO with the user and limits). Requests
 without a trusted `X-User-Id` (health probes, local unauthenticated
 calls) are never limited.
 
+### Token accounting
+
+The proxy accounts for backend-reported generation tokens without
+changing the client contract. See
+[`docs/design/inference-token-accounting.md`](design/inference-token-accounting.md)
+for the full design and [`docs/operations/inference.md`](operations/inference.md)
+for the operational surface.
+
+- Backend kind (`vllm`, `sglang`, `exo`, `llamacpp`, or `unknown`) comes
+  from `/v1/models` `owned_by`, with an optional `backend_kinds` URL map
+  in the proxy config.
+- For JSON streaming `/v1/chat/completions` and `/v1/completions` to
+  vLLM/SGLang, the proxy injects `stream_options.include_usage=true`,
+  captures usage from the response, and suppresses only the synthetic
+  usage-only chunk when the client did not request it.
+- Non-streaming JSON and `/v1/responses` responses are tapped only for a
+  top-level `usage` object or a Responses completion's `response.usage`.
+  Content bytes, statuses, headers, errors, and cancellation semantics
+  are unchanged.
+- Multipart/form uploads (OCR/document parsing and audio) are never
+  parsed or rewritten by accounting. Binary response bodies are never
+  fed to the JSON/SSE parsers.
+- Each request log carries a gateway-generated `request_id` and optional
+  `token_accounting` block with explicit `null` for unknown subsets.
+  Prometheus counters use only bounded `model`, `backend`,
+  `backend_kind`, `result`, and `reason` labels.
+
 ### Request flow
 
 1. Client sends `POST /v1/chat/completions` with `model: "chat"`.

@@ -18,7 +18,7 @@ func (hc *HealthChecker) checkOne(ctx context.Context, u *url.URL) {
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, checkURL.String(), nil)
 	if err != nil {
-		hc.record(u, StateDown, fmt.Sprintf("build request: %v", err), nil)
+		hc.record(u, StateDown, fmt.Sprintf("build request: %v", err), nil, "")
 		return
 	}
 	resp, err := hc.client.Do(req)
@@ -26,7 +26,7 @@ func (hc *HealthChecker) checkOne(ctx context.Context, u *url.URL) {
 		if ctx.Err() != nil {
 			return // shutting down
 		}
-		hc.record(u, StateDown, err.Error(), nil)
+		hc.record(u, StateDown, err.Error(), nil, "")
 		return
 	}
 	defer resp.Body.Close()
@@ -35,7 +35,7 @@ func (hc *HealthChecker) checkOne(ctx context.Context, u *url.URL) {
 	// auth or a missing endpoint still means the server is up. 5xx is
 	// counted as down.
 	if resp.StatusCode >= 500 {
-		hc.record(u, StateDown, fmt.Sprintf("HTTP %d", resp.StatusCode), nil)
+		hc.record(u, StateDown, fmt.Sprintf("HTTP %d", resp.StatusCode), nil, "")
 		return
 	}
 
@@ -47,6 +47,7 @@ func (hc *HealthChecker) checkOne(ctx context.Context, u *url.URL) {
 	// couldn't interrogate).
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	var models []string
+	var owners []string
 	exoCatalog := false
 	if err == nil {
 		var parsed struct {
@@ -59,6 +60,7 @@ func (hc *HealthChecker) checkOne(ctx context.Context, u *url.URL) {
 			models = make([]string, 0, len(parsed.Data))
 			for _, m := range parsed.Data {
 				models = append(models, m.ID)
+				owners = append(owners, m.OwnedBy)
 				if m.OwnedBy == "exo" {
 					exoCatalog = true
 				}
@@ -73,7 +75,7 @@ func (hc *HealthChecker) checkOne(ctx context.Context, u *url.URL) {
 		hc.checkExo(ctx, u)
 		return
 	}
-	hc.record(u, StateHealthy, "", models)
+	hc.record(u, StateHealthy, "", models, backendKindFromOwners(owners))
 }
 
 // checkExo treats an exo backend as healthy only when at least one
@@ -90,7 +92,7 @@ func (hc *HealthChecker) checkExo(ctx context.Context, u *url.URL) {
 		if ctx.Err() != nil {
 			return // shutting down
 		}
-		hc.record(u, StateDown, "exo instances: "+err.Error(), []string{})
+		hc.record(u, StateDown, "exo instances: "+err.Error(), []string{}, BackendKindExo)
 		return
 	}
 	var runners map[string]json.RawMessage
@@ -98,7 +100,7 @@ func (hc *HealthChecker) checkExo(ctx context.Context, u *url.URL) {
 		if ctx.Err() != nil {
 			return // shutting down
 		}
-		hc.record(u, StateDown, "exo runners: "+err.Error(), []string{})
+		hc.record(u, StateDown, "exo runners: "+err.Error(), []string{}, BackendKindExo)
 		return
 	}
 
@@ -118,7 +120,7 @@ func (hc *HealthChecker) checkExo(ctx context.Context, u *url.URL) {
 	}
 
 	if len(instances) == 0 {
-		hc.record(u, StateDown, "no instance placed", []string{})
+		hc.record(u, StateDown, "no instance placed", []string{}, BackendKindExo)
 		return
 	}
 
@@ -162,15 +164,15 @@ func (hc *HealthChecker) checkExo(ctx context.Context, u *url.URL) {
 	}
 
 	if !sawInstance {
-		hc.record(u, StateDown, "exo instances: unrecognized state", []string{})
+		hc.record(u, StateDown, "exo instances: unrecognized state", []string{}, BackendKindExo)
 		return
 	}
 	if len(models) == 0 {
-		hc.record(u, StateDown, "runners not ready", models)
+		hc.record(u, StateDown, "runners not ready", models, BackendKindExo)
 		return
 	}
 	sort.Strings(models)
-	hc.record(u, StateHealthy, "", models)
+	hc.record(u, StateHealthy, "", models, BackendKindExo)
 }
 
 // fetchState GETs and decodes a JSON sub-object from the backend,
@@ -206,14 +208,19 @@ func (hc *HealthChecker) fetchState(ctx context.Context, u *url.URL, path string
 	return nil
 }
 
-func (hc *HealthChecker) record(u *url.URL, state BackendState, errMsg string, models []string) {
+func (hc *HealthChecker) record(u *url.URL, state BackendState, errMsg string, models []string, kind string) {
 	hc.mu.Lock()
 	prev, had := hc.states[u.String()]
+	normalizedKind := normalizeBackendKind(kind)
+	if normalizedKind == BackendKindUnknown && had && prev.Kind != "" {
+		normalizedKind = prev.Kind
+	}
 	next := BackendHealth{
 		URL:       u,
 		State:     state,
 		LastCheck: time.Now(),
 		Err:       errMsg,
+		Kind:      normalizedKind,
 		Models:    models,
 	}
 	hc.states[u.String()] = next

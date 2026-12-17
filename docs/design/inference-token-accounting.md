@@ -2,17 +2,18 @@
 
 ## Status
 
-**Draft — design only, nothing implemented.** This defines how
-`local-ai-proxy` accounts for model tokens so the numbers can support
-capacity reporting, per-user usage, and later quotas or billing. It makes
-vLLM and SGLang generation requests authoritative where those backends
-report usage; other backends get best-effort extraction only.
+**Implemented.** `local-ai-proxy` captures backend-reported token usage
+for authoritative accounting, the storage-host collectors persist it
+idempotently, and `/admin/model-usage` plus Prometheus expose totals and
+coverage. This design keeps vLLM and SGLang generation requests
+authoritative; llama.cpp, exo, and other backends get best-effort
+extraction only.
 
 ## Problem
 
 The gateway is the only component that knows both the authenticated
 caller and the backend that served a request, so it is the natural
-accounting boundary. Today it records no token counts. The existing model
+accounting boundary. Before this change it recorded no token counts. The existing model
 usage pipeline (`collect-model-stats.py` → `usage_stats.model_usage` →
 `/admin/model-usage`) records request count, duration, and response bytes
 only.
@@ -33,7 +34,7 @@ work, but they are aggregate per backend: they cannot be attributed to a
 gateway user or model alias, and they include direct/loopback traffic.
 They are useful for cross-checking, not for per-user accounting.
 
-## Current baseline
+## Baseline before this change
 
 - `local-ai-proxy` buffers JSON/multipart request bodies in
   `ModelRouter.Route` to read `model`, `stream`, and the affinity key
@@ -166,10 +167,11 @@ committed request's totals.
 The health checker already parses `/v1/models` and inspects
 `owned_by` (to detect exo). Extend the backend health record with a
 `kind` value (`vllm`, `sglang`, `exo`, `llamacpp`, `unknown`) from the
-same payload, with an optional per-backend override in the YAML/etcd
-model entry for forks that report an unexpected owner. Only `vllm` and
-`sglang` get the stream-option injection described below; every backend
-gets generic usage extraction when a response includes it.
+same payload, with an optional `backend_kinds` override map (keyed by
+backend URL) in the proxy YAML config for forks that report an
+unexpected owner. Only `vllm` and `sglang` get the stream-option
+injection described below; every backend gets generic usage extraction
+when a response includes it.
 
 Capabilities are also observed per response, not assumed. If a backend
 omits `cached_input_tokens` or `reasoning_output_tokens`, those fields
@@ -259,8 +261,10 @@ the whole completion. Forward every byte, status, and header unchanged
 (the response already has whatever usage the backend chose to return).
 
 For `/v1/responses`, the non-streaming response likewise has a top-level
-`usage` object. Other `/v1/*` JSON endpoints get generic extraction only
-when a compatible usage object is present.
+`usage` object. Other `/v1/*` JSON endpoints (embeddings, tokenizer, and
+document parsing) keep request/duration/bytes accounting but are not
+token-eligible in v1. The generic extraction above applies to llama.cpp,
+exo, and other backends serving the same generation endpoints.
 
 ### Streaming responses
 
@@ -323,6 +327,13 @@ reported component counts and store the reported total separately; do
 not rewrite one component to force them to match. Treat the mismatch as
 a diagnostic (metric/log) and have aggregate queries sum the component
 counts.
+
+A backend usage object is authoritative only when both core components
+(`input_tokens` and `output_tokens`) are valid non-negative integers;
+`cached_input_tokens`, `reasoning_output_tokens`, and `total_tokens` remain
+`null` when not reported and are never synthesized. Usage seen before a
+client disconnect or truncated stream is recorded as missing rather than
+promoted to reported totals.
 
 ### Request log record
 
@@ -481,16 +492,17 @@ new records with an idempotent transaction:
    for every row; token and coverage columns for `eligible` rows).
 5. Commit, then advance the per-host cursor in etcd.
 
-Re-reading journal lines after a crash or timer overlap is now safe:
-conflicting rows do not increment aggregates again. Legacy lines without
-`request_id` can continue through the old additive path for backward
-compatibility; they do not count toward token coverage.
+Re-reading new-format journal lines after a crash or timer overlap is
+safe: conflicting rows do not increment aggregates again. Legacy lines
+without `request_id` continue through the old additive path for backward
+compatibility, so they remain best-effort if a run replays; they do not
+count toward token coverage.
 
 Run the collector timer on every storage node that can serve
 `local-ai-proxy`, with a cursor key scoped by hostname (for example
 `/cluster/stats/model_usage/last_processed_log_time/<host>`) and write
-to the shared `usage_stats` database through the storage VIP. Today the
-collector only does work on the storage leader and reads its local
+to the shared `usage_stats` database through the storage VIP. Before this
+change, the collector only did work on the storage leader and read its local
 journal; a leader failover during the 30-second window would strand the
 old leader's final records. Per-host collection drains those records
 when the database is reachable again. If all traffic is normally on the

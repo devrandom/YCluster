@@ -12,6 +12,7 @@ type healthzBackend struct {
 	URL       string   `json:"url"`
 	State     string   `json:"state"`
 	LastCheck string   `json:"last_check"`
+	Kind      string   `json:"kind,omitempty"`
 	Err       string   `json:"err,omitempty"`
 	Models    []string `json:"models,omitempty"`
 }
@@ -82,6 +83,7 @@ func healthzBackendEntries(snap map[string]BackendHealth) ([]healthzBackend, int
 			URL:       u,
 			State:     bh.State.String(),
 			LastCheck: bh.LastCheck.UTC().Format(time.RFC3339),
+			Kind:      bh.Kind,
 			Models:    bh.Models,
 		}
 		if bh.Err != "" {

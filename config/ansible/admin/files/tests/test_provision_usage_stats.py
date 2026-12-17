@@ -66,6 +66,11 @@ class ProvisionPsqlTests(unittest.TestCase):
         self.assertTrue(any('CREATE USER usage_stats' in cmd
                             for cmd, _, _ in commands))
         self.assertTrue(any(db == 'usage_stats' for _, db, _ in commands))
+        self.assertTrue(any('ALTER TABLE model_usage' in cmd and
+                            'accounting_requests' in cmd
+                            for cmd, _, _ in commands))
+        self.assertTrue(any('CREATE TABLE IF NOT EXISTS inference_usage_events' in cmd
+                            for cmd, _, _ in commands))
         self.assertTrue(open_file.call_count >= 1)
         run.assert_called_once_with(
             ['systemctl', 'reload', 'postgresql@16-main'],

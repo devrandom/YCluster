@@ -132,6 +132,59 @@ Disabled backends are tracked at
 `/cluster/config/inference/disabled/<url>` and excluded from the
 health checker's rotation.
 
+## Token Accounting
+
+For token-eligible generation requests (`POST /v1/chat/completions`,
+`/v1/completions`, or `/v1/responses` with a JSON media type), the proxy
+records backend-reported usage from the committed response:
+`input_tokens`, `cached_input_tokens`, `output_tokens`,
+`reasoning_output_tokens`, and `total_tokens`. Unknown optional fields
+stay `null`; the proxy never estimates tokens or derives them from bytes.
+Only completed 2xx responses with both core token counts are
+authoritative; partial usage objects and aborted or truncated streams
+are recorded as missing.
+
+- **vLLM / SGLang streaming:** the proxy injects
+  `stream_options.include_usage=true` when the client did not request
+  usage, captures the terminal usage chunk, and suppresses only that
+  synthetic usage-only chunk from the client stream. Content chunks and
+  `[DONE]` pass through unchanged. If a backend rejects the injected
+  option, the proxy retries that backend with the original body and
+  remembers the rejection briefly.
+- **Other backends:** usage is extracted only if the response already
+  contains it; no `stream_options` injection is attempted.
+- **Multipart/form requests:** OCR/document parsing (`/v1/file_parse`)
+  and audio uploads are not token-eligible. Accounting never parses or
+  re-encodes their bodies, and binary responses such as `/file_parse`
+  ZIPs pass through byte-for-byte. They remain visible in request,
+  duration, and byte-count totals as `not_applicable`.
+- **Backend kind detection:** inferred from `/v1/models` `owned_by`.
+  Set `backend_kinds` in `/etc/local-ai-proxy/config.yaml` (keyed by
+  backend URL) when a fork reports an unexpected owner.
+
+Each request log line carries a gateway-generated `request_id`, the
+original client `endpoint`, `backend_kind`, `outcome`, `attempts`, and an
+optional `token_accounting` object. The per-host collectors on the
+storage nodes drain their local `local-ai-proxy` journal into
+`usage_stats.inference_usage_events` idempotently and aggregate five-minute
+buckets in `usage_stats.model_usage`. The admin page at
+`/admin/model-usage` shows token totals and reported/missing coverage.
+
+Prometheus exposes the bounded-cardinality counters
+`local_ai_proxy_input_tokens_total`,
+`local_ai_proxy_cached_input_tokens_total`,
+`local_ai_proxy_output_tokens_total`,
+`local_ai_proxy_reasoning_output_tokens_total`,
+`local_ai_proxy_usage_requests_total{result="reported"|"missing"}`, and
+`local_ai_proxy_usage_missing_total{reason=...}`. The Inference dashboard
+shows rates, coverage, and a gateway-vs-engine reconciliation panel;
+`InferenceTokenUsageMissing` alerts on sustained non-disconnect missing
+usage for vLLM/SGLang. User IDs are intentionally not metric labels.
+
+The schema migration lives in `provision-usage-stats`; run the admin
+stats provisioning before deploying proxy/admin code that expects the new
+columns and tables.
+
 ## Per-User API Keys
 
 Gateway API keys are etcd-backed and self-service. Users mint keys at
