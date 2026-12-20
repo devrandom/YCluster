@@ -172,6 +172,16 @@ so the fleet is N MoET engines behind one model id:
 | runtime | vLLM nightly df3bd094 + sm_120 steps 1-36, DSpark k=7 |
 | needs | 4× 96 GB sm_120 in one host with GPU P2P; 47 GB host RAM; 520 GB local NVMe |
 
+The image repository has since published two newer tags: `r21-engram-v3`
+(2026-11-12, digest `sha256:21d8fcb5…`, which adds the mmap/worker-pool
+`engram_disk_v3` library and a zero-copy shard overlay entrypoint) and
+`r40-engram-v3` (2026-12-08, digest `sha256:6ce3edd9…`, vLLM-Moet r40 /
+steps 1-61). Neither has been qualified for this deployment yet. Upstream
+`kacper-daftcode/vLLM-Moet` has also tagged `dsv41-r41`, `dsv41-r42` and
+`dsv41-r43` (2026-12-13/14) in its own GHCR namespace, but those images omit
+the disk-Engram layer (they expect the ~189 GiB host-RAM Engram tables) and
+still build on the October `nightly-df3bd094` base.
+
 It differs from the Karmic Kraken profile in what it turns on, not in what it
 serves: fused decode MoE kernel, FP4 KV record + MXFP4 indexer keys, MXFP8
 target `lm_head`, sparse-MLA gather loads, PCIe P2P all-reduce, and an
@@ -350,6 +360,8 @@ Image revisions (same repository, `ghcr.io/sybil-solutions/vllm-moet-dsv41`):
 |---|---|---|
 | `r13-5d25cff` (deployed here) | `sha256:08f61e680ddab3f1f1b50f92020133c382630f9798ab0ff5729f8931a604f82d` | vLLM-Moet `5d25cff`, steps 1-28 |
 | `df3bd094-r21` (deployed) | `sha256:ef1e28b719025690e24f0d6406b34cbe1a32c50ec7bbba2dc7358a0048c81a4a` | vLLM-Moet `b0dc737`, steps 1-36 |
+| `r21-engram-v3` (published 2026-11-12) | `sha256:21d8fcb5deb6b23ce9ce1eefe73c2abe955f356327a9821688d8cfced088910c` | vLLM-Moet `b0dc737`, steps 1-36, `engram_disk_v3` + overlay |
+| `r40-engram-v3` (published 2026-12-08) | `sha256:6ce3edd9d7f49aa231ca580bcb7c2cc5f18b9b3df3696617180bd1349cc4819b` | vLLM-Moet `2471c10`, steps 1-61 (r40), `engram_disk_v3` + overlay |
 
 r21 adds switches the r13 recipe does not set: `VLLM_MOET_P2P_AR_FUSED_MAX_ROWS=8`
 (8, not 16), `VLLM_MOET_P2P_AG=0`, `VLLM_MOET_DFLASH_PREP_GROUPS=1`,
@@ -358,9 +370,19 @@ r21 adds switches the r13 recipe does not set: `VLLM_MOET_P2P_AR_FUSED_MAX_ROWS=
 `--gpu-memory-utilization 0.92` and a JIT-cache mount at `/root/.deep_gemm`
 alongside `/root/.cache`. It also carries deterministic MoE output above 8
 rows (`B12X_DYNAMIC_DETERMINISTIC_OUTPUT=1`), which matters for repeatable
-agent runs. The registry has not published an r21 launch manifest yet (main is
-still the 2026-10-23 r13 recipe), so r21's serve config comes from the image
-README.
+agent runs. The registry later published its r21 launch
+(`vllm-moet-deepseek-v4.1-flash-1017-512k-tp4-r21`, 2026-11-12) with
+`engram_disk_v3`, DSpark k=5, 16 slots and 32 GiB CPU KV; the playbook
+predates it and follows the r21 image README (DSpark k=7, 8 slots, 8 GiB).
+
+r40-engram-v3 carries vLLM-Moet r22–r40: the sequence-parallel pipelined
+prefill (`PREFILL_PIPE=2`), BF16 sparse-MLA prefill, cubit SASS attention
+(`v43c`/`v46`) and fast prefill MoE kernels, fused `wo_a` MXFP8 GEMV/quant,
+VMM scale compression, and Wave-2 P2P all-reduce. Upstream r41–r43 add
+repaired zero-`CCTL.IVALL` `fc2` SASS schedules, relaxed spin-polls, a FIFO
+ticket lock and `CUDA_DEVICE_MAX_CONNECTIONS=32`, but are not built in the
+sybil image family. None of them ships the post-2026-11-28 prompt encoder;
+all still pin `nightly-df3bd094`, so the override below remains required.
 
 ### Prefill and decode by depth (measured, client on the serving node)
 
@@ -443,6 +465,8 @@ The authors' own bench (`tools/sm120_perf/fraser_bench.py` and their
 | r13 (`5d25cff`) | 550.6 | 516-560 | 5.4 | 101.6 |
 | r21 (`b0dc737`), deployed | 566.6 | 540-589 | 5.4 | 104.7 |
 | r21 as published (400 W cards) | 680 (best 741) | - | 5.34 | 127.8 |
+| upstream r43 greedy, 425 W cards (1214) | 733 (best 811) | - | 5.10 (best 5.61) | 145.0 |
+| upstream r43 BRRR, temp 1.0 (1214) | 859 p50 (895 p1) | - | 6.04 | - |
 
 That is what the upstream release history predicts. r18 → r21 is +1.6%
 steps/s (125.95 → 127.95 over 20 production reps, outputs bit-identical): the
@@ -468,6 +492,17 @@ Decode rate on this model is dominated by draft acceptance, so prompts are not
 interchangeable: the same r21 build measures 392 tok/s on a generic "write an
 LRU cache" prompt, where acceptance is 3.58 tokens/step rather than 5.4.
 Compare decode numbers only on a fixed prompt.
+
+Upstream's r43 record (2026-12-14, 1214) reports 859 tok/s C1 on the BRRR
+bench (895 p1) and 733–811 tok/s greedy on `fraser_bench`, but on 425 W
+Workstation cards with GDDR7 +5000 MHz, GPC +200 MHz, ReBAR 128 GiB and
+host-RAM Engram, and its BRRR pass is temperature 1.0. The like-for-like
+r21 → r43 gain is ~1.5x, not 3x: ~1.2x from the 300 W Max-Q vs 400 W
+Workstation card/host settings (566.6 → 680 on r21), ~1.08x from r21 → r43
+kernels and 400 → 425 W (steps/s 127.8 → 145.0, acceptance 5.34 → 5.10),
+and ~1.17x from draft acceptance (6.04 vs 5.10 tokens/step on BRRR
+temperature 1.0). Compare steps/s and accepted tokens per step on a fixed
+prompt; do not compare the 859 number against a 300 W disk-Engram host.
 
 ### Fairness on the MoET recipe (measured, client on the serving node)
 
@@ -542,8 +577,9 @@ tensor shapes as 1017; the tokenizer files are byte-identical), and for 1017
 traffic the new code takes the same path as the old one whenever no
 special-token spelling appears.
 
-No published MoET tag ships the fix (repo-main `-r42` still pins the October
-base), so the playbook can vendor the two files over the image's copies
+No published MoET tag ships the fix — the sybil `r40-engram-v3` image and
+upstream `dsv41-r41`/`r42`/`r43` all still pin the October `nightly-df3bd094`
+base — so the playbook can vendor the two files over the image's copies
 instead of rebuilding:
 
 - `config/ansible/admin/files/ds41-moet-encoder/` holds them verbatim,
