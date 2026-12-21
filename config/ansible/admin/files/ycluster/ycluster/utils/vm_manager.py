@@ -314,16 +314,21 @@ def _wait_agent(name, timeout=180):
 def _push_file(inst, path, content, owner, mode="0600"):
     """Write `content` to `path` inside an instance, owned by `owner`.
 
-    The content is staged beside the target and renamed into place once the
-    guest reports the full length. `incus file push` opens the destination
-    with O_TRUNC before the bytes arrive, so an in-place push that runs out
-    of space leaves an empty (or short) file and still exits 0 — that is how
-    a full guest root disk wiped a VM owner's authorized_keys during a key
-    resync and locked them out.
+    The content is staged beside the target under a per-push unique name and
+    renamed into place once the guest reports the full length. `incus file
+    push` opens the destination with O_TRUNC before the bytes arrive, so an
+    in-place push that runs out of space leaves an empty (or short) file and
+    still exits 0 — that is how a full guest root disk wiped a VM owner's
+    authorized_keys during a key resync and locked them out.
+
+    The staged name is unique per push because a launch and a concurrent key
+    sync (bastion-watch reacting to the new VM record) push the same target
+    at the same time: with a shared `.new` path the first `mv` removed the
+    file before the second could stat it, failing the launch with ENOENT.
     """
     directory = os.path.dirname(path)
     _incus("exec", inst, "--", "mkdir", "-p", directory)
-    staged = f"{path}.new"
+    staged = f"{path}.new.{os.getpid()}.{os.urandom(4).hex()}"
     r = subprocess.run(
         ["incus", "file", "push", "-", f"{inst}{staged}", "--mode", mode],
         input=content, text=True, capture_output=True,
