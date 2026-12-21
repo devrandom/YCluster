@@ -42,6 +42,11 @@
     proxy_max_concurrent_per_user_model: 4
     # Queue depth per (X-User-Id, model). Default 4; 0 disables queueing.
     proxy_max_queued_per_user_model: 4
+    # Optional map of exact X-User-Id -> {max_concurrent, max_queued}.
+    # Keep deployment identities out of the public repo: set this in a
+    # private var file, or use the etcd-backed
+    # `ycluster inference concurrency set` (hot-reloaded, no restart).
+    proxy_user_concurrency: {}
     # Max JSON request body buffered to find the `model` field. Single
     # source of truth is group_vars/all (also rendered into the nginx
     # inference vhosts). Keep the Go default in sync

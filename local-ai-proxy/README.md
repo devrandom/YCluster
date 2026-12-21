@@ -123,6 +123,16 @@ max_concurrent_per_user_model: 4
 # Optional. Queue depth per (X-User-Id, model) pair. Default 4;
 # 0 disables queueing. A full queue returns 429 rate_limit_error.
 max_queued_per_user_model: 4
+
+# Optional. Per-user overrides keyed by exact X-User-Id (gateway API
+# key owner email, or root). Omitted fields inherit the global values;
+# 0 disables that limit for the user. In etcd mode the
+# /cluster/config/inference/user-concurrency/ prefix overlays these and
+# hot-reloads.
+user_concurrency:
+  alice@example.com:
+    max_concurrent: 16
+    max_queued: 8
 ```
 
 ## Endpoints

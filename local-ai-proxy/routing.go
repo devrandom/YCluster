@@ -142,14 +142,14 @@ func (h *Handler) acquireUserConcurrency(w http.ResponseWriter, r *http.Request,
 		// and do not write a response.
 		return nil, false
 	}
+	limit, queue := h.Concurrency.LimitsFor(user)
 	h.Metrics.ObserveUserConcurrencyReject(model)
 	h.logger.Info("user concurrency queue full",
-		"model", model, "user", user, "limit", h.Concurrency.Limit(),
-		"queue", h.Concurrency.MaxQueued(),
+		"model", model, "user", user, "limit", limit, "queue", queue,
 		"method", r.Method, "path", r.URL.Path)
 	writeOpenAIErrorDetail(w, http.StatusTooManyRequests, "rate_limit_error", "concurrency_limit_exceeded",
 		fmt.Sprintf("too many concurrent requests for model %q (limit %d, queue %d); retry when an in-flight request completes",
-			model, h.Concurrency.Limit(), h.Concurrency.MaxQueued()))
+			model, limit, queue))
 	return nil, false
 }
 

@@ -31,7 +31,7 @@ func parseArgs(args []string) (serveArgs []string, configPath string, ok bool) {
 	}
 	if len(args) > 0 {
 		switch args[0] {
-		case "models", "backends", "acl":
+		case "models", "backends", "acl", "concurrency":
 			runCLI(args[0], args[1:], configPath)
 			return nil, "", false
 		case "serve":
@@ -126,12 +126,19 @@ func configureRouter(router Router, health *HealthChecker, loadCounter *LoadCoun
 
 // configureHandler wires metrics, ACLs, and load counters into the API
 // handler according to the selected routing mode.
-func configureHandler(h *Handler, cfg Config, router Router, source Source, health *HealthChecker, metrics *Metrics, loadCounter *LoadCounter) {
+func configureHandler(h *Handler, cfg Config, router Router, source Source, health *HealthChecker, metrics *Metrics, loadCounter *LoadCounter, userConcurrency *UserConcurrencyTable) {
 	h.Health = health
 	h.AuthHealthURL = cfg.AuthHealthURL
 	h.Metrics = metrics
 	h.Affinity = AffinityPolicy{Enabled: cfg.AffinityEnabled(), MaxSkew: cfg.AffinitySkew()}
-	h.Concurrency = NewUserModelLimiter(cfg.UserModelConcurrencyLimit(), cfg.UserModelQueueDepth(), metrics)
+	var overrides UserConcurrencyResolver
+	if userConcurrency != nil {
+		overrides = userConcurrency
+	}
+	h.Concurrency = NewUserModelLimiterWithOverrides(cfg.UserModelConcurrencyLimit(), cfg.UserModelQueueDepth(), metrics, overrides)
+	if userConcurrency != nil && h.Concurrency != nil {
+		userConcurrency.SetOnChange(h.Concurrency.Reevaluate)
+	}
 	h.BackendKinds = cfg.BackendKinds
 
 	if es, ok := source.(*EtcdSource); ok {

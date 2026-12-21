@@ -75,7 +75,9 @@ using `net/http` for native `context.Context` propagation.
   `concurrency_limit_exceeded`, before any upstream dispatch. This is
   about fairness on a shared backend: with continuous batching, one
   client's N parallel streams make each of them slower and leave less
-  throughput for everyone else.
+  throughput for everyone else. Per-user overrides (YAML
+  `user_concurrency` or the hot-reloaded etcd prefix) give one caller
+  different limits without changing the default.
 
 - **Backend health tracking** — periodic liveness checks. Track
   backend state: healthy / degraded (slow responses) / down (unreachable
@@ -215,6 +217,26 @@ max_concurrent_per_user_model: 4
 # HTTP 429, type rate_limit_error, code concurrency_limit_exceeded.
 max_queued_per_user_model: 4
 ```
+
+Per-user overrides change the limits for one caller without changing the
+default for everyone. The key is the exact `X-User-Id` value (the
+gateway API key owner email, or `root` for the master key):
+
+```yaml
+user_concurrency:
+  alice@example.com:
+    max_concurrent: 16    # 0 disables the cap for this user
+    max_queued: 8         # 0 disables queueing for this user
+```
+
+Omitted fields inherit the global values. An override also applies when
+the global cap is `0` (set `max_concurrent: 2` for one user to cap only
+that user). In etcd mode the sibling prefix
+`/cluster/config/inference/user-concurrency/` holds the same JSON
+(`{"max_concurrent":16,"max_queued":8}`) keyed by user, hot-reloads
+without a restart, and wins field by field over the YAML map. Manage it
+with `ycluster inference concurrency ls|set|clear` (or
+`local-ai-proxy concurrency ...` on a core node).
 
 The counter is per user *and* per model, so a client may run four
 requests against each of several models, and only that caller's own

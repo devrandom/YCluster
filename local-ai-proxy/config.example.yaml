@@ -52,6 +52,17 @@ backend:
 # shared backend. Requests without a trusted X-User-Id are not limited.
 # max_concurrent_per_user_model: 4
 
+# Optional per-user overrides of the two limits above, keyed by the
+# exact X-User-Id value (the gateway API key owner email, or "root" for
+# the master key). Omitted fields inherit the global values; an explicit
+# 0 disables that limit for the user. In etcd mode the
+# /cluster/config/inference/user-concurrency/ prefix overlays these
+# values at runtime (hot-reloaded, no restart).
+# user_concurrency:
+#   alice@example.com:
+#     max_concurrent: 16
+#     max_queued: 8
+
 # Queue depth per (X-User-Id, model) pair. Defaults to 4 when unset;
 # 0 disables queueing. A full queue gets HTTP 429 (rate_limit_error,
 # code concurrency_limit_exceeded). This caps waiting connections and

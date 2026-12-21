@@ -80,6 +80,14 @@ type Config struct {
 	// returns HTTP 429 (rate_limit_error).
 	MaxConcurrentPerUserModel *int `yaml:"max_concurrent_per_user_model,omitempty"`
 
+	// UserConcurrency optionally overrides the two limits above for
+	// individual users, keyed by the exact X-User-Id value (the gateway
+	// API key owner email, or "root" for the master key). Omitted fields
+	// inherit the global values; an explicit 0 disables that limit for
+	// the user. In etcd mode the user_concurrency_prefix tree overlays
+	// these values at runtime (hot-reloaded).
+	UserConcurrency map[string]UserConcurrencyOverride `yaml:"user_concurrency,omitempty"`
+
 	// MaxRoutingBodyBytes caps the size of a JSON request body the
 	// router will buffer to find the `model` field. Defaults to
 	// DefaultMaxRoutingBodyBytes (128 MiB). Sized for multimodal
@@ -153,6 +161,10 @@ type EtcdConfig struct {
 	// URL of a backend the operator has marked as known-down. Defaults
 	// to DefaultDisabledPrefix. Set empty to disable the feature.
 	DisabledPrefix string `yaml:"disabled_prefix,omitempty"`
+
+	// UserConcurrencyPrefix is the etcd prefix for per-user concurrency
+	// overrides. Defaults to DefaultUserConcurrencyPrefix.
+	UserConcurrencyPrefix string `yaml:"user_concurrency_prefix,omitempty"`
 }
 
 // UserModelConcurrencyLimit resolves the effective per-(user, model)
@@ -260,6 +272,14 @@ func (c Config) Validate() error {
 	}
 	if c.MaxQueuedPerUserModel != nil && *c.MaxQueuedPerUserModel < 0 {
 		return fmt.Errorf("max_queued_per_user_model must be >= 0 (0 disables queueing)")
+	}
+	for user, ov := range c.UserConcurrency {
+		if err := validateUserConcurrencyUser(user); err != nil {
+			return fmt.Errorf("user_concurrency: %v", err)
+		}
+		if err := ov.Validate(); err != nil {
+			return fmt.Errorf("user_concurrency[%q]: %v", user, err)
+		}
 	}
 	return nil
 }

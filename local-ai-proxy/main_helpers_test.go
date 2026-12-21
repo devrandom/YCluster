@@ -27,7 +27,7 @@ func TestConfigureRouterAndHandler(t *testing.T) {
 	cfg := Config{AuthHealthURL: "http://auth", ACL: &ACLConfig{}}
 	metrics := NewMetrics()
 	h := NewHandler(router)
-	configureHandler(h, cfg, router, src, health, metrics, load)
+	configureHandler(h, cfg, router, src, health, metrics, load, nil)
 
 	if h.Health != health || h.Metrics != metrics || h.Load != load {
 		t.Fatal("handler dependencies were not attached")
@@ -41,7 +41,7 @@ func TestConfigureRouterAndHandler(t *testing.T) {
 
 	passthrough := NewPassthroughRouter(mustURL(t, "http://backend"))
 	h = NewHandler(passthrough)
-	configureHandler(h, cfg, passthrough, nil, nil, metrics, load)
+	configureHandler(h, cfg, passthrough, nil, nil, metrics, load, nil)
 	if h.ACL != cfg.ACL || h.Load != nil {
 		t.Fatal("passthrough handler configuration does not match expected mode")
 	}
@@ -50,6 +50,38 @@ func TestConfigureRouterAndHandler(t *testing.T) {
 func TestStartHealthCheckerNilSource(t *testing.T) {
 	if got := startHealthChecker(Config{}, nil, NewMetrics(), nil); got != nil {
 		t.Fatal("nil source should disable health checking")
+	}
+}
+
+func TestConfigureHandlerWiresUserConcurrencyOverrides(t *testing.T) {
+	src, err := NewYAMLSource([]Mapping{{Model: "m", APIBase: "http://backend"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	router := NewModelRouter(src)
+	load := NewLoadCounter()
+	metrics := NewMetrics()
+	table := NewUserConcurrencyTable(map[string]UserConcurrencyOverride{
+		"alice": {MaxConcurrent: intPtr(3)},
+	})
+
+	h := NewHandler(router)
+	configureHandler(h, Config{}, router, src, nil, metrics, load, table)
+	if h.Concurrency == nil {
+		t.Fatal("concurrency limiter was not attached")
+	}
+	if limit, _ := h.Concurrency.LimitsFor("alice"); limit != 3 {
+		t.Errorf("alice limit = %d; want 3", limit)
+	}
+	if limit, _ := h.Concurrency.LimitsFor("bob"); limit != DefaultMaxConcurrentPerUserModel {
+		t.Errorf("bob limit = %d; want global default %d", limit, DefaultMaxConcurrentPerUserModel)
+	}
+
+	table.SetDynamic(map[string]UserConcurrencyOverride{
+		"bob": {MaxConcurrent: intPtr(7)},
+	})
+	if limit, _ := h.Concurrency.LimitsFor("bob"); limit != 7 {
+		t.Errorf("bob limit after hot update = %d; want 7", limit)
 	}
 }
 

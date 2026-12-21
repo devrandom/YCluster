@@ -112,6 +112,32 @@ entry is a redirect before removing it: `ycluster inference remove
 <old-model>` deletes the redirect with the entry. When retiring a name,
 remove its backends first and leave the entry carrying `superseded_by`.
 
+## Per-User Concurrency Limits
+
+The gateway caps in-flight requests per `(X-User-Id, model)` pair
+(default 4, queue depth 4). A per-user override changes the limits for
+one caller without changing the default for everyone:
+
+```bash
+# Show users with overrides
+ycluster inference concurrency ls
+
+# Give one user 16 in-flight slots and an 8-deep queue
+ycluster inference concurrency set --max-concurrent 16 --max-queued 8 alice@example.com
+
+# Remove the override (falls back to the global values)
+ycluster inference concurrency clear alice@example.com
+```
+
+The key is the exact `X-User-Id` the gateway sees: the API key owner
+email (see `ycluster inference key list`), or `root` for the master
+key. `--max-concurrent 0` disables the cap for that user; `--max-queued
+0` rejects over-cap requests immediately. Omitted flags keep the
+existing override field, or the global value if none is set. Overrides
+live in etcd under `/cluster/config/inference/user-concurrency/` and
+hot-reload — no restart is needed. Static YAML `user_concurrency`
+overrides also work; etcd wins field by field.
+
 ## Health and Status
 
 ```bash

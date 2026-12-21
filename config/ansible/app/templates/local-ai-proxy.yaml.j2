@@ -17,6 +17,11 @@ backend:
 # concurrency_limit_exceeded).
 max_concurrent_per_user_model: {{ proxy_max_concurrent_per_user_model | default(4) | int }}
 max_queued_per_user_model: {{ proxy_max_queued_per_user_model | default(4) | int }}
+{% if proxy_user_concurrency | default({}) | length > 0 %}
+# Per-user overrides, keyed by exact X-User-Id. Deployment-specific
+# identities normally live in etcd instead (hot-reloaded).
+user_concurrency: {{ proxy_user_concurrency | to_json }}
+{% endif %}
 
 # JSON request-body cap (bytes). Same group_vars/all value that renders
 # nginx's client_max_body_size for the inference vhosts.

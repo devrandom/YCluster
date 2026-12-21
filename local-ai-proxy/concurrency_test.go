@@ -644,3 +644,292 @@ func TestHandlerQueuedRequestDisconnect(t *testing.T) {
 		t.Fatalf("post-disconnect status = %d; want 200", rec.Code)
 	}
 }
+
+func TestUserModelLimiterPerUserOverride(t *testing.T) {
+	table := NewUserConcurrencyTable(map[string]UserConcurrencyOverride{
+		"alice": {MaxConcurrent: intPtr(2)},
+	})
+	l := NewUserModelLimiterWithOverrides(1, 0, nil, table)
+	if got, q := l.LimitsFor("alice"); got != 2 || q != 0 {
+		t.Fatalf("alice limits = %d/%d; want 2/0", got, q)
+	}
+	if got, q := l.LimitsFor("bob"); got != 1 || q != 0 {
+		t.Fatalf("bob limits = %d/%d; want 1/0", got, q)
+	}
+
+	r1, _, ok := l.Acquire(context.Background(), "alice", "m")
+	if !ok {
+		t.Fatal("first alice acquire denied")
+	}
+	r2, _, ok := l.Acquire(context.Background(), "alice", "m")
+	if !ok {
+		t.Fatal("second alice acquire denied")
+	}
+	if _, _, ok := l.Acquire(context.Background(), "alice", "m"); ok {
+		t.Fatal("third alice acquire admitted; want rejection at override cap 2")
+	}
+
+	b1, _, ok := l.Acquire(context.Background(), "bob", "m")
+	if !ok {
+		t.Fatal("first bob acquire denied")
+	}
+	if _, _, ok := l.Acquire(context.Background(), "bob", "m"); ok {
+		t.Fatal("second bob acquire admitted; want rejection at global cap 1")
+	}
+
+	r1()
+	r2()
+	b1()
+}
+
+func TestUserModelLimiterOverrideZeroDisablesCap(t *testing.T) {
+	table := NewUserConcurrencyTable(map[string]UserConcurrencyOverride{
+		"alice": {MaxConcurrent: intPtr(0)},
+	})
+	l := NewUserModelLimiterWithOverrides(1, 0, nil, table)
+	if got, q := l.LimitsFor("alice"); got != 0 || q != 0 {
+		t.Fatalf("alice limits = %d/%d; want 0/0 (unlimited)", got, q)
+	}
+	var releases []func()
+	for i := 0; i < 10; i++ {
+		r, _, ok := l.Acquire(context.Background(), "alice", "m")
+		if !ok {
+			t.Fatalf("alice acquire %d denied; override 0 should disable the cap", i)
+		}
+		releases = append(releases, r)
+	}
+	for _, r := range releases {
+		r()
+	}
+	b1, _, ok := l.Acquire(context.Background(), "bob", "m")
+	if !ok {
+		t.Fatal("first bob acquire denied")
+	}
+	if _, _, ok := l.Acquire(context.Background(), "bob", "m"); ok {
+		t.Fatal("bob was not capped by the global default")
+	}
+	b1()
+}
+
+func TestUserModelLimiterGlobalDisabledWithPerUserCap(t *testing.T) {
+	if got := NewUserModelLimiterWithOverrides(0, 4, nil, nil); got != nil {
+		t.Fatal("global limit 0 with no overrides should disable the limiter")
+	}
+
+	table := NewUserConcurrencyTable(map[string]UserConcurrencyOverride{
+		"alice": {MaxConcurrent: intPtr(2)},
+	})
+	l := NewUserModelLimiterWithOverrides(0, 0, nil, table)
+	if l == nil {
+		t.Fatal("global limit 0 with a per-user override must not disable the limiter")
+	}
+	a1, _, ok := l.Acquire(context.Background(), "alice", "m")
+	if !ok {
+		t.Fatal("first alice acquire denied")
+	}
+	a2, _, ok := l.Acquire(context.Background(), "alice", "m")
+	if !ok {
+		t.Fatal("second alice acquire denied")
+	}
+	if _, _, ok := l.Acquire(context.Background(), "alice", "m"); ok {
+		t.Fatal("third alice acquire admitted; want rejection at override cap 2")
+	}
+
+	var bobReleases []func()
+	for i := 0; i < 5; i++ {
+		r, _, ok := l.Acquire(context.Background(), "bob", "m")
+		if !ok {
+			t.Fatalf("bob acquire %d denied; global cap is disabled", i)
+		}
+		bobReleases = append(bobReleases, r)
+	}
+	a1()
+	a2()
+	for _, r := range bobReleases {
+		r()
+	}
+}
+
+func TestUserModelLimiterPerUserQueueOverride(t *testing.T) {
+	table := NewUserConcurrencyTable(map[string]UserConcurrencyOverride{
+		"alice": {MaxQueued: intPtr(1)},
+	})
+	l := NewUserModelLimiterWithOverrides(1, 0, nil, table)
+	held, _, ok := l.Acquire(context.Background(), "alice", "m")
+	if !ok {
+		t.Fatal("first acquire denied")
+	}
+
+	admitted := make(chan func(), 1)
+	go func() {
+		r, queued, ok := l.Acquire(context.Background(), "alice", "m")
+		if ok && queued {
+			admitted <- r
+		}
+	}()
+	waitFor(t, "waiter to enqueue", func() bool { return l.Queued("alice", "m") == 1 })
+
+	if _, _, ok := l.Acquire(context.Background(), "alice", "m"); ok {
+		t.Fatal("third acquire admitted; override queue depth 1 should reject")
+	}
+
+	held()
+	r := <-admitted
+	r()
+}
+
+func TestUserModelLimiterRaiseOverridePromotesQueued(t *testing.T) {
+	obs := newCountingObserver()
+	table := NewUserConcurrencyTable(map[string]UserConcurrencyOverride{
+		"alice": {MaxConcurrent: intPtr(1)},
+	})
+	l := NewUserModelLimiterWithOverrides(1, 2, obs, table)
+	table.SetOnChange(l.Reevaluate)
+
+	held, _, ok := l.Acquire(context.Background(), "alice", "m")
+	if !ok {
+		t.Fatal("first acquire denied")
+	}
+	admitted := make(chan func(), 2)
+	for i := 0; i < 2; i++ {
+		go func() {
+			r, queued, ok := l.Acquire(context.Background(), "alice", "m")
+			if ok && queued {
+				admitted <- r
+			}
+		}()
+		waitFor(t, "waiter to enqueue", func() bool { return l.Queued("alice", "m") == i+1 })
+	}
+
+	table.SetDynamic(map[string]UserConcurrencyOverride{
+		"alice": {MaxConcurrent: intPtr(3)},
+	})
+
+	var releases []func()
+	for i := 0; i < 2; i++ {
+		select {
+		case r := <-admitted:
+			releases = append(releases, r)
+		case <-time.After(2 * time.Second):
+			t.Fatal("queued waiter was not promoted after the limit was raised")
+		}
+	}
+	if n := l.InFlight("alice", "m"); n != 3 {
+		t.Fatalf("InFlight = %d after promotion; want 3", n)
+	}
+	if n := l.Queued("alice", "m"); n != 0 {
+		t.Fatalf("Queued = %d after promotion; want 0", n)
+	}
+	held()
+	for _, r := range releases {
+		r()
+	}
+	if inc, dec := obs.counts("m"); inc != 2 || dec != 2 {
+		t.Fatalf("queue gauge inc=%d dec=%d; want 2/2", inc, dec)
+	}
+}
+
+func TestUserModelLimiterLowerOverrideStopsPromotion(t *testing.T) {
+	table := NewUserConcurrencyTable(nil)
+	l := NewUserModelLimiterWithOverrides(4, 2, nil, table)
+	table.SetOnChange(l.Reevaluate)
+
+	held := make([]func(), 4)
+	for i := range held {
+		r, _, ok := l.Acquire(context.Background(), "alice", "m")
+		if !ok {
+			t.Fatalf("acquire %d denied", i)
+		}
+		held[i] = r
+	}
+	admitted := make(chan func(), 2)
+	for i := 0; i < 2; i++ {
+		go func() {
+			r, _, ok := l.Acquire(context.Background(), "alice", "m")
+			if ok {
+				admitted <- r
+			}
+		}()
+		waitFor(t, "waiter to enqueue", func() bool { return l.Queued("alice", "m") == i+1 })
+	}
+
+	table.SetDynamic(map[string]UserConcurrencyOverride{
+		"alice": {MaxConcurrent: intPtr(1)},
+	})
+
+	for i := 0; i < 3; i++ {
+		held[i]()
+		if n := l.InFlight("alice", "m"); n != 3-i {
+			t.Fatalf("InFlight = %d after release %d; want %d", n, i+1, 3-i)
+		}
+		if n := l.Queued("alice", "m"); n != 2 {
+			t.Fatalf("Queued = %d; a waiter was promoted above the lowered limit", n)
+		}
+	}
+	held[3]()
+	r1 := <-admitted
+	if n := l.InFlight("alice", "m"); n != 1 {
+		t.Fatalf("InFlight = %d after last release; want 1", n)
+	}
+	if n := l.Queued("alice", "m"); n != 1 {
+		t.Fatalf("Queued = %d; want 1", n)
+	}
+	r1()
+	r2 := <-admitted
+	r2()
+	if n := l.InFlight("alice", "m"); n != 0 {
+		t.Fatalf("InFlight = %d after all releases; want 0", n)
+	}
+	if n := l.Queued("alice", "m"); n != 0 {
+		t.Fatalf("Queued = %d after all releases; want 0", n)
+	}
+}
+
+func TestHandlerConcurrencyErrorUsesEffectiveLimits(t *testing.T) {
+	table := NewUserConcurrencyTable(map[string]UserConcurrencyOverride{
+		"alice": {MaxConcurrent: intPtr(2)},
+	})
+	h := NewHandler(nil)
+	h.Metrics = NewMetrics()
+	h.Concurrency = NewUserModelLimiterWithOverrides(1, 0, h.Metrics, table)
+
+	req := func(user string) *http.Request {
+		r := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(`{"model":"m"}`))
+		r.Header.Set("X-User-Id", user)
+		return r
+	}
+	rel1, ok := h.acquireUserConcurrency(httptest.NewRecorder(), req("alice"), "m")
+	if !ok {
+		t.Fatal("first alice acquire denied")
+	}
+	rel2, ok := h.acquireUserConcurrency(httptest.NewRecorder(), req("alice"), "m")
+	if !ok {
+		t.Fatal("second alice acquire denied")
+	}
+	rec := httptest.NewRecorder()
+	if _, ok := h.acquireUserConcurrency(rec, req("alice"), "m"); ok {
+		t.Fatal("third alice acquire admitted")
+	}
+	if rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("status = %d; want 429", rec.Code)
+	}
+	if body := rec.Body.String(); !strings.Contains(body, "limit 2, queue 0") {
+		t.Errorf("error body = %s; want effective alice limits (2, 0)", body)
+	}
+
+	b1, ok := h.acquireUserConcurrency(httptest.NewRecorder(), req("bob"), "m")
+	if !ok {
+		t.Fatal("first bob acquire denied")
+	}
+	recBob := httptest.NewRecorder()
+	if _, ok := h.acquireUserConcurrency(recBob, req("bob"), "m"); ok {
+		t.Fatal("second bob acquire admitted")
+	}
+	if body := recBob.Body.String(); !strings.Contains(body, "limit 1, queue 0") {
+		t.Errorf("error body = %s; want global limits (1, 0) for bob", body)
+	}
+
+	rel1()
+	rel2()
+	b1()
+}

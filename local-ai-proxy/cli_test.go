@@ -151,3 +151,70 @@ func TestDecodeModelIDs(t *testing.T) {
 		t.Fatal("bad JSON: want error")
 	}
 }
+
+func TestParseConcurrencySetArgs(t *testing.T) {
+	user, ov, err := parseConcurrencySetArgs([]string{"alice@example.com"}, 16, 8)
+	if err != nil || user != "alice@example.com" {
+		t.Fatalf("got user=%q err=%v", user, err)
+	}
+	if ov.MaxConcurrent == nil || *ov.MaxConcurrent != 16 || ov.MaxQueued == nil || *ov.MaxQueued != 8 {
+		t.Fatalf("override = %+v; want 16/8", ov)
+	}
+
+	// Explicit 0 is a valid disable; -1 means the flag was omitted.
+	_, ov, err = parseConcurrencySetArgs([]string{"alice@example.com"}, 0, -1)
+	if err != nil {
+		t.Fatalf("zero cap: %v", err)
+	}
+	if ov.MaxConcurrent == nil || *ov.MaxConcurrent != 0 || ov.MaxQueued != nil {
+		t.Fatalf("override = %+v; want max_concurrent 0 only", ov)
+	}
+	_, ov, err = parseConcurrencySetArgs([]string{"alice@example.com"}, -1, 0)
+	if err != nil {
+		t.Fatalf("zero queue: %v", err)
+	}
+	if ov.MaxConcurrent != nil || ov.MaxQueued == nil || *ov.MaxQueued != 0 {
+		t.Fatalf("override = %+v; want max_queued 0 only", ov)
+	}
+
+	bad := []struct {
+		rest  []string
+		cap   int
+		queue int
+	}{
+		{nil, 2, -1},
+		{[]string{"a", "b"}, 2, -1},
+		{[]string{"alice"}, -1, -1},
+		{[]string{"alice"}, -2, -1},
+		{[]string{"alice"}, 2, -2},
+		{[]string{"a/b"}, 2, -1},
+	}
+	for _, tc := range bad {
+		if _, _, err := parseConcurrencySetArgs(tc.rest, tc.cap, tc.queue); err == nil {
+			t.Errorf("parseConcurrencySetArgs(%v, %d, %d) = nil, want error", tc.rest, tc.cap, tc.queue)
+		}
+	}
+}
+
+func TestMergeUserConcurrencyOverride(t *testing.T) {
+	base := UserConcurrencyOverride{MaxConcurrent: intPtr(8), MaxQueued: intPtr(2)}
+	merged := mergeUserConcurrencyOverride(base, UserConcurrencyOverride{MaxConcurrent: intPtr(16)})
+	if merged.MaxConcurrent == nil || *merged.MaxConcurrent != 16 {
+		t.Errorf("MaxConcurrent = %v; want 16", merged.MaxConcurrent)
+	}
+	if merged.MaxQueued == nil || *merged.MaxQueued != 2 {
+		t.Errorf("MaxQueued = %v; want base 2 preserved", merged.MaxQueued)
+	}
+}
+
+func TestFormatUserConcurrencyOverride(t *testing.T) {
+	if got := formatUserConcurrencyOverride(UserConcurrencyOverride{MaxConcurrent: intPtr(16)}); got != "max_concurrent=16" {
+		t.Errorf("got %q", got)
+	}
+	if got := formatUserConcurrencyOverride(UserConcurrencyOverride{MaxConcurrent: intPtr(16), MaxQueued: intPtr(0)}); got != "max_concurrent=16 max_queued=0" {
+		t.Errorf("got %q", got)
+	}
+	if got := formatUserConcurrencyOverride(UserConcurrencyOverride{}); got != "(empty)" {
+		t.Errorf("got %q", got)
+	}
+}

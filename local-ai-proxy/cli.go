@@ -26,6 +26,8 @@ func runCLI(subcmd string, args []string, configPath string) {
 		runBackends(args, configPath)
 	case "acl":
 		runACL(args, configPath)
+	case "concurrency":
+		runConcurrency(args, configPath)
 	default:
 		fatal("unknown subcommand %q", subcmd)
 	}

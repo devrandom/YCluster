@@ -64,6 +64,27 @@ def register_inference_commands(subparsers):
     reload_parser = sub.add_parser('reload', help='Restart local-ai-proxy (picks up YAML config changes; model edits are hot)')
     reload_parser.set_defaults(func=lambda args: inference_manager.reload_proxy())
 
+    # ycluster inference concurrency ... — per-user concurrency overrides
+    # (etcd-backed and hot-reloaded by the proxy).
+    conc_parser = sub.add_parser('concurrency', help='Manage per-user concurrency overrides (etcd-backed, hot-reloaded)')
+    conc_parser.set_defaults(func=lambda args: args.parser.print_help(), parser=conc_parser)
+    conc_sub = conc_parser.add_subparsers(dest='concurrency_command', help='Concurrency commands')
+
+    conc_ls = conc_sub.add_parser('ls', help='List per-user concurrency overrides')
+    conc_ls.set_defaults(func=lambda args: _forward('concurrency', 'ls'))
+
+    conc_set = conc_sub.add_parser('set', help='Set or update a per-user concurrency override')
+    conc_set.add_argument('user', help='Exact X-User-Id (gateway API key owner email, or root)')
+    conc_set.add_argument('--max-concurrent', type=int, default=None,
+                          help='Max in-flight requests per model (0 disables the cap)')
+    conc_set.add_argument('--max-queued', type=int, default=None,
+                          help='Max queued requests per model (0 disables queueing)')
+    conc_set.set_defaults(func=_cmd_concurrency_set)
+
+    conc_clear = conc_sub.add_parser('clear', help='Remove a per-user concurrency override')
+    conc_clear.add_argument('user', help='Exact X-User-Id')
+    conc_clear.set_defaults(func=lambda args: _forward('concurrency', 'clear', args.user))
+
     # ycluster inference key ... — gateway API-key ownership (etcd system of
     # record, not Open-WebUI). See docs/design/api-key-ownership.md.
     key_parser = sub.add_parser('key', help='Manage inference gateway API keys (etcd-backed)')
@@ -126,6 +147,21 @@ def _cmd_disable(args):
     if args.reason:
         argv += ['--reason', args.reason]
     argv.append(args.url)
+    _forward(*argv)
+
+
+def _cmd_concurrency_set(args):
+    # local-ai-proxy parses flags with Go's flag package, which stops at the
+    # first positional — keep flags before the user argument.
+    if args.max_concurrent is None and args.max_queued is None:
+        print("error: specify --max-concurrent and/or --max-queued", file=sys.stderr)
+        sys.exit(2)
+    argv = ['concurrency', 'set']
+    if args.max_concurrent is not None:
+        argv += ['--max-concurrent', str(args.max_concurrent)]
+    if args.max_queued is not None:
+        argv += ['--max-queued', str(args.max_queued)]
+    argv.append(args.user)
     _forward(*argv)
 
 

@@ -16,10 +16,13 @@ func (l *UserModelLimiter) releaser(k userModelKey, g *userModelGate) func() {
 
 // releaseSlot frees one running slot, promoting the oldest waiter if
 // there is one. The slot is handed over rather than closed and reopened,
-// so the running count only changes when the queue is empty.
+// so the running count only changes when the queue is empty. When the
+// user's effective limit was lowered below the current running count,
+// the slot is not handed over until in-flight drops to the new cap.
 func (l *UserModelLimiter) releaseSlot(k userModelKey, g *userModelGate) {
+	limit, _ := l.LimitsFor(k.user)
 	l.mu.Lock()
-	if len(g.waiters) > 0 {
+	if len(g.waiters) > 0 && (limit <= 0 || g.running <= limit) {
 		w := g.waiters[0]
 		g.waiters = g.waiters[1:]
 		l.mu.Unlock()

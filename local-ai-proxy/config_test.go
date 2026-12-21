@@ -473,3 +473,60 @@ max_queued_per_user_model: 2
 		t.Errorf("queue depth = %d; want 2", cfg.UserModelQueueDepth())
 	}
 }
+
+func TestLoadConfigOrDefaultHonorsUserConcurrencyOverrides(t *testing.T) {
+	path := writeTempFile(t, "c.yaml", `
+listen: ":4000"
+backend:
+  url: "http://localhost:8080"
+user_concurrency:
+  alice@example.com:
+    max_concurrent: 16
+    max_queued: 2
+  bob@example.com:
+    max_concurrent: 0
+`)
+	cfg, err := LoadConfigOrDefault(path, "", "")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(cfg.UserConcurrency) != 2 {
+		t.Fatalf("got %d overrides; want 2", len(cfg.UserConcurrency))
+	}
+	alice := cfg.UserConcurrency["alice@example.com"]
+	if alice.MaxConcurrent == nil || *alice.MaxConcurrent != 16 || alice.MaxQueued == nil || *alice.MaxQueued != 2 {
+		t.Errorf("alice override = %+v; want max_concurrent 16, max_queued 2", alice)
+	}
+	bob := cfg.UserConcurrency["bob@example.com"]
+	if bob.MaxConcurrent == nil || *bob.MaxConcurrent != 0 || bob.MaxQueued != nil {
+		t.Errorf("bob override = %+v; want explicit max_concurrent 0 and no queue override", bob)
+	}
+}
+
+func TestValidateRejectsBadUserConcurrencyOverrides(t *testing.T) {
+	neg := -1
+	zero := 0
+	cases := []struct {
+		name string
+		ov   map[string]UserConcurrencyOverride
+		want string
+	}{
+		{"negative cap", map[string]UserConcurrencyOverride{"alice": {MaxConcurrent: &neg}}, "max_concurrent"},
+		{"negative queue", map[string]UserConcurrencyOverride{"alice": {MaxQueued: &neg}}, "max_queued"},
+		{"empty override", map[string]UserConcurrencyOverride{"alice": {}}, "at least one"},
+		{"empty user", map[string]UserConcurrencyOverride{"": {MaxConcurrent: &zero}}, "user"},
+		{"whitespace user", map[string]UserConcurrencyOverride{"a b": {MaxConcurrent: &zero}}, "whitespace"},
+		{"slash user", map[string]UserConcurrencyOverride{"a/b": {MaxConcurrent: &zero}}, "slash"},
+	}
+	for _, tc := range cases {
+		cfg := Config{
+			Listen:          ":4000",
+			Backend:         Backend{URL: "http://x"},
+			UserConcurrency: tc.ov,
+		}
+		err := cfg.Validate()
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: Validate() = %v; want error containing %q", tc.name, err, tc.want)
+		}
+	}
+}
