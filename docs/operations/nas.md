@@ -15,17 +15,22 @@ current NAS convention is an NVMe boot disk, rotating-disk ZFS storage, and a
 
 1. Download the current Ubuntu Server 24.04 LTS live ISO and write it to a USB
    flash drive. Verify the ISO checksum before using it.
-2. Boot the NAS from the USB drive. On Ugreen NASync hardware, press `Ctrl+F12`
-   during power-on for the boot menu and select the USB device; use `Ctrl+F2`
-   to enter firmware/BIOS setup. Use UEFI boot, not legacy/CSM.
-3. Install Ubuntu Server on the NVMe drive only:
+2. On Ugreen NASync hardware, enter firmware/BIOS setup first (`Ctrl+F2` during
+   power-on) and disable the hardware watchdog: **Advanced → WatchDog
+   Settings** → `Watch Dog Control` → `Disabled`, then save and reset. The
+   watchdog assumes UGOS is running and forces a reboot after a few minutes
+   while you are in BIOS or the Ubuntu installer, so disable it as the first
+   action in BIOS and re-enter BIOS after the reset for any other changes.
+3. Boot the NAS from the USB drive: press `Ctrl+F12` during power-on for the
+   boot menu and select the USB device. Use UEFI boot, not legacy/CSM.
+4. Install Ubuntu Server on the NVMe drive only:
    - Select `/dev/nvme0n1`, or the equivalent single NVMe device, as the target.
    - Do not partition or mount the rotating drives during installation.
    - Use the guided LVM layout.
    - Install the SSH server.
-4. During install, create the initial user as `dev` and set a one-time
+5. During install, create the initial user as `dev` and set a one-time
    password. It must be the first real user so it receives UID/GID 1000.
-5. After the first reboot, remove the USB drive, boot the NVMe disk, and verify
+6. After the first reboot, remove the USB drive, boot the NVMe disk, and verify
    the identity and ownership account:
 
    ```console
@@ -35,7 +40,7 @@ current NAS convention is an NVMe boot disk, rotating-disk ZFS storage, and a
    It must report `uid=1000(dev)` and `gid=1000(dev)`. Do not continue if a
    different account owns UID 1000; re-image rather than renumbering accounts.
 
-6. Apply updates.
+7. Apply updates.
 
 ## Bootstrap
 
