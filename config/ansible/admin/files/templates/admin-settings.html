@@ -35,6 +35,7 @@
   </style>
 </head>
 <body x-data="settingsApp()" x-init="load()">
+  {% include '_noscript.html' %}
   <h1>Settings</h1>
   <p class="explainer">
     Manage the SSH public keys that grant <b>you</b> access to your VMs.

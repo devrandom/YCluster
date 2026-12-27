@@ -35,6 +35,7 @@
   </style>
 </head>
 <body x-data="projectsApp()" x-init="load()">
+  {% include '_noscript.html' %}
   <h1>User Projects</h1>
   <template x-if="error"><div class="error" x-text="error"></div></template>
   <template x-if="result"><div class="result" x-text="result"></div></template>

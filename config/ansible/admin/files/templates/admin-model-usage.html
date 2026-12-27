@@ -25,6 +25,7 @@
   </style>
 </head>
 <body x-data="usageApp()" x-init="init()">
+  {% include '_noscript.html' %}
   <h1>Model Usage</h1>
 
   <form class="filters" @submit.prevent="submit()">

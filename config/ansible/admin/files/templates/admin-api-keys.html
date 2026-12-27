@@ -43,6 +43,7 @@
   </style>
 </head>
 <body x-data="apiKeysApp()" x-init="load()">
+  {% include '_noscript.html' %}
   <h1>API Keys</h1>
   <p class="explainer">
     These keys let <b>you</b> talk to the cluster's inference gateway at the

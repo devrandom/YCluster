@@ -29,6 +29,7 @@
   </style>
 </head>
 <body x-data="vmUsageApp()" x-init="fetchRows()">
+  {% include '_noscript.html' %}
   <h1>VM Usage
     <a :href="`/admin/vm-usage/export.csv?since=${since}`">&#11015; CSV</a>
   </h1>

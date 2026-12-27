@@ -16,9 +16,12 @@
         .bar .title { color: #ccc; font-weight: 600; }
         iframe { position: absolute; top: 32px; left: 0; width: 100%; height: calc(100% - 32px);
                  border: 0; display: block; }
+        /* With JS off the shared warning renders; drop it below the fixed bar. */
+        noscript > div { position: fixed; top: 32px; left: 0; right: 0; z-index: 20; }
     </style>
 </head>
 <body>
+    {% include '_noscript.html' %}
     <div class="bar">
         <a href="/">← Admin</a>
         <span class="title">Utilization</span>

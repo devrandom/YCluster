@@ -1,0 +1,12 @@
+{# Warning shown only when the browser has JavaScript disabled: every page
+   loads its data client-side (Alpine / fetch), so with JS off the page
+   renders an empty shell. Included at the top of <body> by the Jinja page
+   templates; the static index.html admin landing carries an inline copy.
+   Styles are inline so the warning needs neither JS nor an external
+   stylesheet. #}
+<noscript>
+  <div style="background:#fff3cd;border-bottom:1px solid #ffeeba;color:#856404;padding:0.75rem 1rem;text-align:center;font-size:0.9rem;line-height:1.4;">
+    <strong>JavaScript is disabled.</strong>
+    YCluster needs JavaScript to load its data. Enable JavaScript in your browser, then reload this page.
+  </div>
+</noscript>

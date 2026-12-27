@@ -44,6 +44,7 @@
   </style>
 </head>
 <body x-data="schedApp()" x-init="load()">
+  {% include '_noscript.html' %}
   <h1>VM Schedule</h1>
   <p class="explainer">
     Declare when your VMs should be up; each host converges within ~1
