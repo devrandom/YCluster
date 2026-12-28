@@ -163,6 +163,17 @@ class AllocationTests(unittest.TestCase):
         server.client = None
         self.assertEqual(server.get_next_hostname('unknown'), 'c1')
 
+    def test_get_next_hostname_skips_reserved(self):
+        server = FakeServer(FakeClient(prefix_results={
+            '/cluster/nodes/by-hostname/nas': [
+                (json.dumps({'hostname': 'nas1'}).encode(),
+                 SimpleNamespace(key=b'/cluster/nodes/by-hostname/nas1'))],
+            '/cluster/nodes/reserved/': [
+                (json.dumps({'hostname': 'nas2'}).encode(),
+                 SimpleNamespace(key=b'/cluster/nodes/reserved/nas2'))],
+        }))
+        self.assertEqual(server.get_next_hostname('nas'), 'nas3')
+
     def test_allocate_hostname_and_ip_retries_limit(self):
         server = FakeServer()
         with mock.patch.object(server, '_allocate_attempt',
@@ -276,6 +287,16 @@ class AllocationTests(unittest.TestCase):
             self.assertEqual(server._allocate_attempt('MAC', 'bad!'),
                              ('dhcp-200', ip(200)))
             self.assertEqual(dynamic.call_count, 2)
+
+    def test_allocate_attempt_refuses_reserved_hostname(self):
+        client = FakeClient(get_results={
+            '/cluster/nodes/reserved/s3': (
+                json.dumps({'hostname': 's3'}).encode(), None)})
+        server = FakeServer(client)
+        with mock.patch.object(server, 'get_next_dynamic_ip',
+                               return_value=ip(200)):
+            self.assertEqual(server._allocate_attempt('MAC', 's3'),
+                             ('dhcp-200', ip(200)))
 
 
 class LeaseTests(unittest.TestCase):

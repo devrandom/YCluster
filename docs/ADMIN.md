@@ -134,6 +134,10 @@ ycluster dhcp list all
 # Delete allocation by hostname or MAC address
 ycluster dhcp delete <hostname_or_mac>
 
+# Reserve a hostname slot so auto-allocation skips it (e.g. keep nas2 unused)
+ycluster dhcp reserve <hostname> [--note <text>]
+ycluster dhcp unreserve <hostname>
+
 # Update static DNS hosts from etcd
 ycluster dhcp update-hosts
 ```

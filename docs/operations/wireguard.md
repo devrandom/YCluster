@@ -8,6 +8,14 @@ Remote nodes live on `10.0.1.0/24`. They get a cluster hostname and IP just like
 
 ## Joining a remote node
 
+Hostname auto-allocation picks the lowest free number for the node type. To
+keep a name free (e.g. one already used by a machine that is not a cluster
+member), reserve it on a core node before the node registers:
+
+```bash
+ycluster dhcp reserve nas2        # allocator now skips nas2
+```
+
 ### Linux compute or Nvidia node
 
 ```bash

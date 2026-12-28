@@ -10,6 +10,7 @@ import argparse
 from datetime import datetime
 
 from ..common.etcd_utils import get_etcd_client
+from . import host_reservation
 
 def _parse_records(client, prefix, label):
     records = []
@@ -48,14 +49,22 @@ def list_allocations():
     allocations = _parse_records(client, "/cluster/nodes/by-hostname/", "allocation")
     if not allocations:
         print("No allocations found")
-        return
+    else:
+        print(f"{'Hostname':<15} {'Type':<8} {'IP':<15} {'MAC':<17} {'Allocated At'}")
+        print("-" * 80)
 
-    print(f"{'Hostname':<15} {'Type':<8} {'IP':<15} {'MAC':<17} {'Allocated At'}")
-    print("-" * 80)
+        for hostname, allocation in allocations:
+            allocated_at = _format_allocated_at(allocation.get('allocated_at', 'Unknown'))
+            print(f"{hostname:<15} {allocation.get('type', 'unknown'):<8} {allocation.get('ip', 'unknown'):<15} {allocation.get('mac', 'unknown'):<17} {allocated_at}")
 
-    for hostname, allocation in allocations:
-        allocated_at = _format_allocated_at(allocation.get('allocated_at', 'Unknown'))
-        print(f"{hostname:<15} {allocation.get('type', 'unknown'):<8} {allocation.get('ip', 'unknown'):<15} {allocation.get('mac', 'unknown'):<17} {allocated_at}")
+    reserved = _parse_records(client, host_reservation.RESERVED_PREFIX, "reservation")
+    if reserved:
+        print("\n=== Reserved Hostnames ===")
+        print(f"{'Hostname':<15} {'Reserved At':<20} {'Note'}")
+        print("-" * 60)
+        for hostname, record in reserved:
+            reserved_at = _format_allocated_at(record.get('reserved_at', 'Unknown'))
+            print(f"{hostname:<15} {reserved_at:<20} {record.get('note', '')}")
 
 def _format_lease(lease, now):
     expires_str = lease.get('expires', 'Unknown')

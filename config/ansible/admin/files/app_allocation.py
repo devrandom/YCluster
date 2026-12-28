@@ -7,6 +7,7 @@ from datetime import datetime, UTC
 from typing import TypedDict
 
 from ycluster.common.etcd_utils import get_etcd_client
+from ycluster.utils.host_reservation import reserved_numbers
 
 allocation_lock = threading.Lock()
 ETCD_PREFIX = '/cluster/nodes'
@@ -109,6 +110,9 @@ def get_next_hostname(client, node_type):
                 existing_numbers.append(num)
             except:
                 pass
+
+    # Reserved slots hold their number without being an allocation
+    existing_numbers.extend(reserved_numbers(client, prefix))
     
     # Find the next available number
     next_num = 1

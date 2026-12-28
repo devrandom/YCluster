@@ -10,6 +10,7 @@ validation, hot-reload, and leader/serialization semantics. Reaching for
 owns it:
 
 - `/cluster/nodes/by-hostname/<name>` — node registration (written by DHCP/bootstrap; read via `ycluster cluster status`)
+- `/cluster/nodes/reserved/<name>` — hostname slot reservation, keeps the number out of auto-allocation without creating a node — `ycluster dhcp reserve/unreserve`
 - `/cluster/config/inference/master-key` — cluster admin bearer (validated by local-ai-proxy-auth.service)
 - `/cluster/config/inference/models/<name>` — model→backend map, JSON `{"backends":[{"api_base":"..."}, ...]}`, hot-reloaded — **manage with `ycluster inference add/remove`** (see `docs/operations/inference.md`)
 - `/cluster/config/inference/disabled/<url>` — backends out of rotation — `ycluster inference disable/enable`

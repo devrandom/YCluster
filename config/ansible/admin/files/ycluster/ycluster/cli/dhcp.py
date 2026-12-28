@@ -29,6 +29,18 @@ def register_dhcp_commands(subparsers):
     delete_parser = dhcp_subparsers.add_parser('delete', help='Delete DHCP entries')
     delete_parser.add_argument('target', help='Hostname or MAC address to delete')
     delete_parser.set_defaults(func=dhcp_delete)
+
+    # Hostname reservation commands
+    reserve_parser = dhcp_subparsers.add_parser(
+        'reserve', help='Reserve a hostname slot so auto-allocation skips it')
+    reserve_parser.add_argument('hostname', help='Hostname to reserve (e.g., nas2)')
+    reserve_parser.add_argument('--note', help='Optional note stored with the reservation')
+    reserve_parser.set_defaults(func=dhcp_reserve)
+
+    unreserve_parser = dhcp_subparsers.add_parser(
+        'unreserve', help='Release a reserved hostname slot')
+    unreserve_parser.add_argument('hostname', help='Reserved hostname to release')
+    unreserve_parser.set_defaults(func=dhcp_unreserve)
     
     # Update hosts command
     update_hosts_parser = dhcp_subparsers.add_parser('update-hosts', help='Update static DNS hosts from etcd')
@@ -73,3 +85,28 @@ def dhcp_update_hosts(args):
     """Update static DNS hosts from etcd"""
     from ..utils import update_dhcp_hosts
     update_dhcp_hosts.main()
+
+
+def dhcp_reserve(args):
+    """Reserve a hostname slot so the allocator skips it"""
+    from ..utils import host_reservation
+    try:
+        host_reservation.reserve_hostname(args.hostname, note=args.note)
+    except ValueError as e:
+        print(f"Error: {e}", file=sys.stderr)
+        sys.exit(1)
+    print(f"Reserved: {args.hostname}")
+
+
+def dhcp_unreserve(args):
+    """Release a reserved hostname slot"""
+    from ..utils import host_reservation
+    try:
+        removed = host_reservation.release_hostname(args.hostname)
+    except ValueError as e:
+        print(f"Error: {e}", file=sys.stderr)
+        sys.exit(1)
+    if not removed:
+        print(f"No reservation found for: {args.hostname}", file=sys.stderr)
+        sys.exit(1)
+    print(f"Released: {args.hostname}")

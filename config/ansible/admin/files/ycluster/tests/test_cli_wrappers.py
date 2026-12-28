@@ -72,6 +72,28 @@ class DHCPTests(unittest.TestCase):
             call(dhcp.dhcp_update_hosts)
             update.assert_called_once_with()
 
+        with mock.patch('ycluster.utils.host_reservation.reserve_hostname',
+                        return_value={'hostname': 'nas2'}) as reserve:
+            call(dhcp.dhcp_reserve, hostname='nas2', note='kept')
+            reserve.assert_called_once_with('nas2', note='kept')
+
+        with mock.patch('ycluster.utils.host_reservation.reserve_hostname',
+                        side_effect=ValueError('bad')) as reserve, \
+                mock.patch('sys.stderr'):
+            with self.assertRaises(SystemExit):
+                call(dhcp.dhcp_reserve, hostname='nas2', note=None)
+
+        with mock.patch('ycluster.utils.host_reservation.release_hostname',
+                        return_value=True) as release:
+            call(dhcp.dhcp_unreserve, hostname='nas2')
+            release.assert_called_once_with('nas2')
+
+        with mock.patch('ycluster.utils.host_reservation.release_hostname',
+                        return_value=False) as release, \
+                mock.patch('sys.stderr'):
+            with self.assertRaises(SystemExit):
+                call(dhcp.dhcp_unreserve, hostname='nas2')
+
 
 class FrontendTests(unittest.TestCase):
     def test_registration_and_commands(self):

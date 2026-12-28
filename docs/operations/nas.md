@@ -52,3 +52,15 @@ curl -fsSL "$ADMIN_API_URL/bootstrap/wg" | sudo bash -s -- --type nas
 
 Have the cluster admin approve the WireGuard client.
 
+Hostname auto-allocation takes the lowest free number for the node type, so a
+name that must stay unused (for example a box already on the LAN that is not a
+cluster member) has to be reserved first. Otherwise the new NAS takes that
+slot:
+
+```console
+ycluster dhcp reserve nas2        # on a core node; the new NAS then gets nas3
+```
+
+Reserving is skipped by both the LAN DHCP allocator and the WireGuard register
+path. Release it with `ycluster dhcp unreserve <hostname>`.
+

@@ -11,6 +11,8 @@ import yaml
 
 from etcd3.client import KVMetadata
 
+from . import host_reservation
+
 
 class IPRange(TypedDict):
     base: int
@@ -216,6 +218,9 @@ class DHCPAllocationMixin:
                 except:
                     pass
 
+        existing_numbers.extend(
+            host_reservation.reserved_numbers(client, prefix))
+
         # Find the next available number
         next_num = 1
         if existing_numbers:
@@ -280,27 +285,36 @@ class DHCPAllocationMixin:
             # Validate hostname format and calculate IP
             ip_address = self.determine_ip_from_hostname(requested_hostname)
             if ip_address:
-                # Check if hostname is already taken by another MAC
-                existing_hostname_data = client.get(f"/cluster/nodes/by-hostname/{requested_hostname}")
-                existing_value, existing_metadata = existing_hostname_data
-                if existing_value:
-                    existing_allocation = json.loads(existing_value.decode())
-                    if existing_allocation['mac'] != mac_address:
-                        logger.warning(f"Hostname {requested_hostname} already taken by {existing_allocation['mac']}")
-                        # Fall back to auto-allocation
-                        requested_hostname = None
-                        hostname = None
-                        ip_address = None
+                # A reserved hostname is deliberately kept out of allocation.
+                reserved_value, _ = client.get(
+                    f"{host_reservation.RESERVED_PREFIX}{requested_hostname}")
+                if reserved_value:
+                    logger.warning(f"Hostname {requested_hostname} is reserved")
+                    requested_hostname = None
+                    hostname = None
+                    ip_address = None
+                else:
+                    # Check if hostname is already taken by another MAC
+                    existing_hostname_data = client.get(f"/cluster/nodes/by-hostname/{requested_hostname}")
+                    existing_value, existing_metadata = existing_hostname_data
+                    if existing_value:
+                        existing_allocation = json.loads(existing_value.decode())
+                        if existing_allocation['mac'] != mac_address:
+                            logger.warning(f"Hostname {requested_hostname} already taken by {existing_allocation['mac']}")
+                            # Fall back to auto-allocation
+                            requested_hostname = None
+                            hostname = None
+                            ip_address = None
+                        else:
+                            # Same MAC, update allocation
+                            hostname = requested_hostname
+                            machine_type = self.determine_type_from_hostname(hostname)
+                            assert existing_metadata is not None
+                            hostname_mod_revision = existing_metadata.mod_revision
                     else:
-                        # Same MAC, update allocation
+                        # Hostname available, use it
                         hostname = requested_hostname
                         machine_type = self.determine_type_from_hostname(hostname)
-                        assert existing_metadata is not None
-                        hostname_mod_revision = existing_metadata.mod_revision
-                else:
-                    # Hostname available, use it
-                    hostname = requested_hostname
-                    machine_type = self.determine_type_from_hostname(hostname)
             else:
                 logger.warning(f"Invalid hostname format: {requested_hostname}, falling back to auto-allocation")
                 requested_hostname = None

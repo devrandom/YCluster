@@ -58,6 +58,16 @@ class AllocationHelpersTests(unittest.TestCase):
         client.get_prefix.return_value = [(b'{}', meta)]
         self.assertEqual(app_allocation.get_next_hostname(client, 'unknown'), 'c1')
 
+    def test_get_next_hostname_skips_reserved(self):
+        client = mock.Mock()
+        meta = mock.Mock()
+        meta.key = b'/cluster/nodes/by-hostname/nas1'
+        client.get_prefix.return_value = [(b'{}', meta)]
+        with mock.patch.object(app_allocation, 'reserved_numbers',
+                               return_value={2}):
+            self.assertEqual(app_allocation.get_next_hostname(client, 'nas'),
+                             'nas3')
+
 
 class GetOrCreateAllocationTests(unittest.TestCase):
     def test_existing_allocation_recomputes_transport_and_type(self):
