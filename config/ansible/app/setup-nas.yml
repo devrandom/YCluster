@@ -134,6 +134,14 @@
         state: absent
       when: not (nas_samba_enabled | bool)
 
+    # The monitoring playbook later owns this dir (prometheus:prometheus), but
+    # site.yml runs app before monitoring, so create it here for the exporter.
+    - name: Ensure node-exporter textfile directory exists
+      file:
+        path: /var/lib/prometheus/node-exporter
+        state: directory
+        mode: '0755'
+
     - name: Install ZFS pool textfile exporter script
       copy:
         src: "{{ playbook_dir }}/../scripts/zfs-pool-exporter.py"
