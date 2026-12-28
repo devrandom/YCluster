@@ -8,9 +8,17 @@ Node Allocations:
 - /cluster/nodes/by-mac/{normalized_mac} -> allocation JSON
   * normalized_mac: MAC address with colons/dashes removed, lowercase (e.g., "5847caabcdef")
   * allocation JSON contains: hostname, type, ip, amt_ip, mac (normalized), allocated_at
+  * optional site + site_ip: node IPv4 address on a site LAN (matched from
+    the node's inventory-collected addresses); /api/hosts serves
+    <hostname>.<site>.xc at site_ip
 
 - /cluster/nodes/by-hostname/{normalized_mac} -> allocation JSON (same as above)
   * hostname: node hostname like "s1", "compute2", "mac1"
+
+Site Registry (named IPv4 networks for <hostname>.<site>.xc DNS names):
+- /cluster/sites/{label} -> {"label": ..., "subnets": [...], "updated_at": ...}
+  * written by `ycluster site add/remove`; matched against the `ipv4_addresses`
+    in each node's hardware facts (`ycluster inventory collect`)
 
 DHCP Leases:
 - /cluster/dhcp/leases/{lease_key} -> lease JSON
@@ -80,6 +88,7 @@ from app_helpers import (_add_health_service, _assemble_intervals,
 from health_common import (check_dns_status, check_port_open,
                            check_service_status, check_tang_service)
 from ycluster.common.etcd_utils import get_etcd_client
+from ycluster.utils.sites import validate_site
 
 AUTOINSTALL_USER_DATA_TEMPLATE = os.path.join(os.path.dirname(__file__), 'templates', 'user-data.j2')
 MACOS_BOOTSTRAP_TEMPLATE = os.path.join(os.path.dirname(__file__), 'templates', 'macos-bootstrap.sh.j2')
@@ -357,6 +366,19 @@ def _node_hosts_entries(client):
                 continue
 
             entries.append(f"{ip} {hostname} {hostname}.xc")
+
+            # Site-local shortcut name: <hostname>.<site>.xc resolves to the
+            # node's address on its own site's LAN, so same-site clients reach
+            # it directly instead of hairpinning through the WireGuard hub.
+            site = allocation.get('site')
+            site_ip = allocation.get('site_ip')
+            if site and site_ip:
+                try:
+                    site, site_ip = validate_site(site, site_ip)
+                except ValueError:
+                    pass
+                else:
+                    entries.append(f"{site_ip} {hostname}.{site}.xc")
 
             # Add AMT hostname entry if this is a regular node (not already AMT)
             if not hostname.endswith('a'):

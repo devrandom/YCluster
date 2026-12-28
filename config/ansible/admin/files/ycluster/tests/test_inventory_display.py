@@ -23,6 +23,7 @@ class InventoryDisplayTests(unittest.TestCase):
             ],
             'gpus': [{'model': 'A100'}, {'vendor': 'Generic'}],
             'nics': [{'name': 'eth0', 'speed': '25Gb'}, {'name': 'eth1'}],
+            'ipv4_addresses': ['203.0.113.9'],
             'bmc_mac': 'aa', 'os': 'Linux', 'kernel': '6.0',
             'bios_version': '1.0', 'collected_at': '2026-08-30T10:00:00',
         }
@@ -38,6 +39,7 @@ class InventoryDisplayTests(unittest.TestCase):
         self.assertIn('slow 1T hdd', output)
         self.assertIn('GPUs:      A100, Generic', output)
         self.assertIn('NICs:      eth0 25Gb, eth1', output)
+        self.assertIn('IPv4:      203.0.113.9', output)
         self.assertIn('Collected: 2026-08-30T10:00:00', output)
         self.assertIn('Cost:      $12.50', output)
         self.assertIn('Notes:     keep', output)

@@ -225,6 +225,103 @@ class CollectNICsDarwinTest(unittest.TestCase):
         self.assertEqual(facts["nics"][0]["mac"], "aa:bb")
 
 
+class CollectIPv4AddressesTest(unittest.TestCase):
+    def test_route_src_first_and_virtual_ifaces_skipped(self):
+        route = '1.1.1.1 via 203.0.113.1 dev eth0 src 203.0.113.9 uid 0\n'
+        addr = (
+            '2: eth0    inet 203.0.113.9/24 brd 203.0.113.255 scope global eth0\n'
+            '3: wg0    inet 10.0.1.5/32 scope global wg0\n'
+            '4: eth1    inet 192.0.2.7/24 brd 192.0.2.255 scope global eth1\n'
+            '5: docker0    inet 172.17.0.1/16 scope global docker0\n'
+            '6: incusbr0    inet 10.100.0.1/24 scope global incusbr0\n'
+            '2: eth0    inet 203.0.113.9/24 brd 203.0.113.255 scope global eth0\n'
+        )
+        with mock.patch.object(inventory, '_run', side_effect=[
+                run_result(route), run_result(addr)]):
+            facts = inventory._init_hardware_facts()
+            inventory._collect_ipv4_addresses(facts)
+        self.assertEqual(facts['ipv4_addresses'],
+                         ['203.0.113.9', '192.0.2.7'])
+
+    def test_default_route_over_wg_is_not_a_candidate(self):
+        route = '1.1.1.1 dev wg0 src 10.0.1.5 uid 0\n'
+        addr = '2: eth0    inet 203.0.113.9/24 scope global eth0\n'
+        with mock.patch.object(inventory, '_run', side_effect=[
+                run_result(route), run_result(addr)]):
+            facts = inventory._init_hardware_facts()
+            inventory._collect_ipv4_addresses(facts)
+        self.assertEqual(facts['ipv4_addresses'], ['203.0.113.9'])
+
+    def test_route_without_src_falls_back_to_addr_list(self):
+        route = '1.1.1.1 via 203.0.113.1 dev eth0\n'
+        addr = '2: eth0    inet 203.0.113.9/24 scope global eth0\n'
+        with mock.patch.object(inventory, '_run', side_effect=[
+                run_result(route), run_result(addr)]):
+            facts = inventory._init_hardware_facts()
+            inventory._collect_ipv4_addresses(facts)
+        self.assertEqual(facts['ipv4_addresses'], ['203.0.113.9'])
+
+    def test_missing_ip_command_sets_empty(self):
+        with mock.patch.object(inventory, '_run', side_effect=OSError):
+            facts = inventory._init_hardware_facts()
+            inventory._collect_ipv4_addresses(facts)
+        self.assertEqual(facts['ipv4_addresses'], [])
+
+
+class CollectIPv4AddressesDarwinTest(unittest.TestCase):
+    def test_default_route_interface_first(self):
+        import json
+        data = {'SPNetworkDataType': [
+            {'interface': 'en0', 'IPv4': {'Addresses': ['198.51.100.7']}},
+            {'interface': 'en1', 'ipv4': {'addresses': ['127.0.0.1',
+                                                        '203.0.113.9']}},
+            {'interface': 'utun3', 'ipv4': {'addresses': ['10.0.1.5']}},
+            {'interface': 'ppp0', 'ipv4': {'addresses': ['192.0.2.9']}},
+            {'interface': 'lo0', 'IPv4': {'Addresses': ['127.0.0.1']}},
+            {'_name': 'Tailscale', 'IPv4': {'Addresses': ['100.64.0.1']}},
+            {'interface': 'en2'},
+        ]}
+        with mock.patch.object(inventory, '_run', side_effect=[
+                run_result(json.dumps(data)),
+                run_result('   interface: en1\n')]) as run:
+            facts = inventory._init_hardware_facts()
+            inventory._collect_ipv4_addresses_darwin(facts)
+        self.assertEqual(run.call_args_list[1],
+                         mock.call(['route', '-n', 'get', 'default'], timeout=5))
+        self.assertEqual(facts['ipv4_addresses'],
+                         ['203.0.113.9', '198.51.100.7'])
+
+    def test_no_default_route_keeps_interface_order(self):
+        import json
+        data = {'SPNetworkDataType': [
+            {'interface': 'en0', 'ipv4': {'addresses': ['203.0.113.9']}},
+            {'interface': 'en1', 'ipv4': {'addresses': ['198.51.100.7']}},
+        ]}
+        with mock.patch.object(inventory, '_run', side_effect=[
+                run_result(json.dumps(data)), run_result('')]):
+            facts = inventory._init_hardware_facts()
+            inventory._collect_ipv4_addresses_darwin(facts)
+        self.assertEqual(facts['ipv4_addresses'],
+                         ['203.0.113.9', '198.51.100.7'])
+
+    def test_unavailable_system_profiler_leaves_empty(self):
+        with mock.patch.object(inventory, '_run', side_effect=OSError):
+            facts = inventory._init_hardware_facts()
+            inventory._collect_ipv4_addresses_darwin(facts)
+        self.assertEqual(facts['ipv4_addresses'], [])
+
+    def test_unavailable_route_command_still_collects(self):
+        import json
+        data = {'SPNetworkDataType': [
+            {'interface': 'en0', 'ipv4': {'addresses': ['203.0.113.9']}},
+        ]}
+        with mock.patch.object(inventory, '_run', side_effect=[
+                run_result(json.dumps(data)), OSError()]):
+            facts = inventory._init_hardware_facts()
+            inventory._collect_ipv4_addresses_darwin(facts)
+        self.assertEqual(facts['ipv4_addresses'], ['203.0.113.9'])
+
+
 if __name__ == "__main__":
     unittest.main()
 

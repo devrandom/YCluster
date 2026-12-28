@@ -142,6 +142,18 @@ ycluster dhcp unreserve <hostname>
 ycluster dhcp update-hosts
 ```
 
+### Site-Local DNS Names
+```bash
+# Declare a site (named IPv4 network) for <hostname>.<site>.xc records
+ycluster site add <label> <cidr> [<cidr>...]
+ycluster site list [--json]
+ycluster site remove <label>
+```
+Node IPv4 addresses come from the inventory collector (`ycluster inventory
+collect`, run by `admin/collect-hardware-facts*.yml`); `site add`/`site
+remove` re-match the addresses already stored in the hardware facts. See
+`docs/operations/wireguard.md`.
+
 ### TLS Certificate Management
 ```bash
 # Generate self-signed certificate

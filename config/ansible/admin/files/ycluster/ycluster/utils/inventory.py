@@ -7,8 +7,9 @@ etcd schema:
 
 Hardware JSON fields (collected by Ansible / ycluster inventory collect):
   cpu, ram_gb, disks, nics, gpus, serial, product, bios_version,
-  os, kernel, collected_at, bmc_macs (role -> MAC; bmc_mac is kept as
-  the legacy alias for the dedicated-port MAC)
+  os, kernel, collected_at, ipv4_addresses (this node's global IPv4
+  addresses, default-route address first), bmc_macs (role -> MAC;
+  bmc_mac is kept as the legacy alias for the dedicated-port MAC)
 
 Asset JSON fields (entered via UI or CLI):
   vendor, purchased_at, warranty_expires, cost, cost_currency, location, notes,
@@ -308,6 +309,48 @@ def _collect_nics_darwin(facts):
         pass
 
 
+_MACOS_SKIP_IFACES = ('lo', 'utun', 'bridge', 'awdl', 'llw', 'anpi',
+                      'ipsec', 'gif', 'stf', 'ppp', 'vmenet')
+
+
+def _darwin_default_iface():
+    """Default-route interface name from `route -n get default`, or None."""
+    try:
+        out = _run(['route', '-n', 'get', 'default'], timeout=5).stdout
+    except Exception:
+        return None
+    for line in out.splitlines():
+        stripped = line.strip()
+        if stripped.startswith('interface:'):
+            return stripped.split(':', 1)[1].strip()
+    return None
+
+
+def _collect_ipv4_addresses_darwin(facts):
+    """Global IPv4 addresses from system_profiler, default-route iface first."""
+    try:
+        r = _run(['system_profiler', 'SPNetworkDataType', '-json'], timeout=15)
+        data = json.loads(r.stdout)
+    except Exception:
+        return
+    primary = _darwin_default_iface()
+    primary_found, other_found = [], []
+    for iface in data.get('SPNetworkDataType') or []:
+        name = iface.get('interface') or ''
+        if not name or name.startswith(_MACOS_SKIP_IFACES):
+            continue
+        bucket = primary_found if name == primary else other_found
+        # macOS system_profiler spells these IPv4/Addresses; older releases
+        # used lowercase ipv4/addresses.
+        ipv4 = iface.get('IPv4') or iface.get('ipv4') or {}
+        for address in ipv4.get('Addresses') or ipv4.get('addresses') or []:
+            if (isinstance(address, str) and not address.startswith('127.')
+                    and address not in bucket):
+                bucket.append(address)
+    facts['ipv4_addresses'] = primary_found + [
+        address for address in other_found if address not in primary_found]
+
+
 def _collect_hardware_darwin():
     """Collect hardware facts on macOS using system_profiler and sysctl."""
     facts = _init_hardware_facts()
@@ -317,6 +360,7 @@ def _collect_hardware_darwin():
     _collect_disks_darwin(facts)
     _collect_gpus_darwin(facts)
     _collect_nics_darwin(facts)
+    _collect_ipv4_addresses_darwin(facts)
     return facts
 
 
@@ -329,6 +373,7 @@ def _init_hardware_facts():
         'disks': [],
         'nics': [],
         'gpus': [],
+        'ipv4_addresses': [],
         'serial': None,
         'product': None,
         'bios_version': None,
@@ -471,6 +516,66 @@ def _collect_nics(facts):
         pass
 
 
+_SKIP_ADDR_IFACES = ('lo', 'wg', 'docker', 'veth', 'virbr', 'incusbr', 'lxdbr',
+                     'br-', 'cni', 'flannel', 'vxlan', 'tun', 'tap')
+
+
+def _is_site_candidate_iface(name):
+    """True for interfaces that can carry a site-local IPv4 address."""
+    return not name.startswith(_SKIP_ADDR_IFACES)
+
+
+def _default_route_ipv4():
+    """Source IPv4 address of the default route, or None.
+
+    Ignored when the default route runs over loopback or the WireGuard
+    overlay: neither carries a site-local address.
+    """
+    try:
+        tokens = _run(['ip', '-4', 'route', 'get', '1.1.1.1'],
+                      timeout=5).stdout.split()
+    except Exception:
+        return None
+    if 'src' not in tokens or tokens.index('src') + 1 >= len(tokens):
+        return None
+    dev = ''
+    if 'dev' in tokens and tokens.index('dev') + 1 < len(tokens):
+        dev = tokens[tokens.index('dev') + 1]
+    if dev and not _is_site_candidate_iface(dev):
+        return None
+    return tokens[tokens.index('src') + 1]
+
+
+def _collect_ipv4_addresses(facts):
+    """Global IPv4 addresses, default-route address first.
+
+    Loopback, WireGuard, and container/VM virtual interfaces are skipped: the
+    overlay address is the cluster identity, never a site-local address. The
+    site registry matches these against its subnets when the facts are
+    persisted, so the ordering makes the chosen address deterministic.
+    """
+    found = []
+    primary = _default_route_ipv4()
+    if primary:
+        found.append(primary)
+    try:
+        out = _run(['ip', '-4', '-o', 'addr', 'show', 'scope', 'global'],
+                   timeout=5).stdout
+    except Exception:
+        out = ''
+    for line in out.splitlines():
+        parts = line.split()
+        if len(parts) < 4 or parts[2] != 'inet':
+            continue
+        iface = parts[1].rstrip(':')
+        if not _is_site_candidate_iface(iface):
+            continue
+        address = parts[3].split('/')[0]
+        if address not in found:
+            found.append(address)
+    facts['ipv4_addresses'] = found
+
+
 def _collect_gpus(facts):
     """GPUs via lspci, enriched with nvidia-smi data when available."""
     try:
@@ -527,6 +632,7 @@ def _collect_hardware_linux():
     _collect_dmi(facts)
     _collect_disks(facts)
     _collect_nics(facts)
+    _collect_ipv4_addresses(facts)
     _collect_gpus(facts)
     macs = _collect_bmc_macs_linux()
     facts['bmc_macs'] = macs

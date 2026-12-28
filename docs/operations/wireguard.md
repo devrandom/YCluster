@@ -6,6 +6,52 @@ Remote nodes live on `10.0.1.0/24`. They get a cluster hostname and IP just like
 
 ---
 
+## Site-local names
+
+A node that also sits on a site LAN (a colo segment, an office network) gets
+a site-qualified DNS name, `<hostname>.<site>.xc`, that resolves to its
+address on that LAN. Sites are named IPv4 networks declared once in etcd:
+
+```bash
+ycluster site add <label> <cidr> [<cidr>...]   # e.g. colo 203.0.113.0/24
+ycluster site list
+ycluster site remove <label>
+```
+
+Nodes report their own IPv4 addresses through the inventory collector:
+the explicit `admin/collect-hardware-facts.yml` (Linux) and
+`admin/collect-hardware-facts-macos.yml` (macOS) runs store each node's
+addresses as `ipv4_addresses` in its hardware record. Matching them against
+the registered site subnets stores `site` + `site_ip` on the node allocation;
+no address is configured by hand. `ycluster site add` and `ycluster site
+remove` re-match the addresses already stored in the hardware facts, and
+re-running the collection playbooks picks up any address change (there is no
+collection timer). The canonical `<hostname>.xc` record keeps the node's
+cluster IP:
+
+```text
+10.0.1.50 <hostname> <hostname>.xc
+203.0.113.10 <hostname>.<site>.xc
+```
+
+`<hostname>.<site>.xc` is served by the same cluster DNS as the rest of
+`.xc`, so every existing split-DNS setup reaches it (managed dnsmasq
+`server=/xc/`, systemd-resolved `Domains=~xc`, macOS `/etc/resolver/xc`). A
+host in that site uses the site-qualified name for same-site services — for
+example an NFS mount — so the traffic stays on the local network instead of
+hairpinning through the WireGuard hub. The record resolves for every client,
+so keep the site-qualified name in site-scoped configuration: a host outside
+the site would try to reach the site address across the WAN.
+
+When a node's collected addresses match no registered site subnet, its site
+record is cleared; an empty address list (a collection that produced no
+addresses) leaves the existing record untouched. `ycluster dhcp update-hosts`
+(the core `update-dhcp-hosts` timer, every 30 s) rewrites `/etc/static-hosts`
+from `/api/hosts`, the same path the canonical node records use, and
+`ycluster dhcp list allocations` shows each node's site.
+
+---
+
 ## Joining a remote node
 
 The bootstrap fails against a vendor image that has a non-baseline UID >= 1000

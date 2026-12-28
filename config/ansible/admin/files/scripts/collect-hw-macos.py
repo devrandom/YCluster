@@ -14,6 +14,14 @@ def run(cmd):
     return subprocess.run(cmd, capture_output=True, text=True).stdout.strip()
 
 
+def default_iface():
+    for line in run(['route', '-n', 'get', 'default']).splitlines():
+        stripped = line.strip()
+        if stripped.startswith('interface:'):
+            return stripped.split(':', 1)[1].strip()
+    return None
+
+
 sp_raw = run(['system_profiler',
               'SPHardwareDataType', 'SPStorageDataType',
               'SPDisplaysDataType', 'SPNetworkDataType', '-json'])
@@ -31,7 +39,7 @@ facts = {
     'os': 'macOS ' + run(['sw_vers', '-productVersion']),
     'kernel': run(['uname', '-r']),
     'cpu': None, 'ram_gb': None,
-    'disks': [], 'nics': [], 'gpus': [],
+    'disks': [], 'nics': [], 'gpus': [], 'ipv4_addresses': [],
     'serial': None, 'product': None, 'bios_version': None,
 }
 
@@ -102,5 +110,28 @@ for iface in (sp.get('SPNetworkDataType') or []):
         'speed': eth.get('MediaSpeed') or iface.get('spnetwork_actual_link_speed'),
         'driver': None,
     })
+
+# IPv4 addresses — the site registry matches these against its subnets when
+# the facts are persisted, publishing <hostname>.<site>.xc. Default-route
+# interface first; skip loopback, virtual and VPN interfaces so the WireGuard
+# tunnel address never matches.
+skip_ifaces = ('lo', 'utun', 'bridge', 'awdl', 'llw', 'anpi',
+               'ipsec', 'gif', 'stf', 'ppp', 'vmenet')
+primary = default_iface()
+primary_addrs, other_addrs = [], []
+for iface in (sp.get('SPNetworkDataType') or []):
+    name = iface.get('interface') or ''
+    if not name or name.startswith(skip_ifaces):
+        continue
+    bucket = primary_addrs if name == primary else other_addrs
+    # macOS system_profiler spells these IPv4/Addresses; older releases used
+    # lowercase ipv4/addresses.
+    ipv4 = iface.get('IPv4') or iface.get('ipv4') or {}
+    for address in ipv4.get('Addresses') or ipv4.get('addresses') or []:
+        if (isinstance(address, str) and not address.startswith('127.')
+                and address not in bucket):
+            bucket.append(address)
+facts['ipv4_addresses'] = primary_addrs + [
+    address for address in other_addrs if address not in primary_addrs]
 
 print(json.dumps(facts))

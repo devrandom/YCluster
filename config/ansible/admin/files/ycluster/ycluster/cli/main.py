@@ -51,6 +51,7 @@ def create_parser():
     from .user import register_user_commands
     from .storage import register_storage_commands
     from .snmp import register_snmp_commands
+    from .site import register_site_commands
 
     register_cluster_commands(subparsers)
     register_health_alias(subparsers)
@@ -69,6 +70,7 @@ def create_parser():
     register_user_commands(subparsers)
     register_storage_commands(subparsers)
     register_snmp_commands(subparsers)
+    register_site_commands(subparsers)
 
     return parser
 

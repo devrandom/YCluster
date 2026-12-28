@@ -344,6 +344,34 @@ sec_base_infra() {
   retry 20 3 "admin.xc via the gateway VIP from c1" check_dns c1 "$GW_VIP" admin.xc "$VIP"
   ok "cluster DNS serves etcd-rendered service names (locally + via gateway VIP)"
 
+  # Site-local DNS name: the inventory collector (collect-hw-dev.yml during
+  # provisioning) recorded each node's IPv4 addresses in its hardware facts;
+  # declaring a site matches them and /api/hosts renders <host>.<site>.xc
+  # through the same static-hosts tick. `site add` re-matches the stored facts
+  # immediately and `site remove` clears them again, leaving the dev cluster
+  # unchanged.
+  $SSH s1 "$E ycluster inventory show c1 --json" | python3 -c '
+import json, sys
+hw = json.load(sys.stdin)["hardware"]
+sys.exit(0 if "10.0.0.51" in hw.get("ipv4_addresses", []) else 1)' \
+    || die "inventory collector did not record c1's IPv4 address"
+  $SSH s1 "$E ycluster site add colo 10.0.0.0/24" >/dev/null \
+    || die "ycluster site add colo"
+  $SSH s1 "$E ycluster dhcp update-hosts" >/dev/null \
+    || die "ycluster dhcp update-hosts"
+  retry 20 3 "c1.colo.xc in cluster DNS" check_dns s1 127.0.0.1 c1.colo.xc 10.0.0.51
+  $SSH s1 "$E ycluster site remove colo" >/dev/null \
+    || die "ycluster site remove colo"
+  $SSH s1 "$E ycluster dhcp update-hosts" >/dev/null \
+    || die "ycluster dhcp update-hosts"
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    [ -z "$(dns_q s1 127.0.0.1 c1.colo.xc)" ] && break
+    sleep 3
+  done
+  [ -z "$(dns_q s1 127.0.0.1 c1.colo.xc)" ] \
+    || die "c1.colo.xc still resolves after the site was removed"
+  ok "site-local name c1.colo.xc resolves via the inventory collector (and clears)"
+
   # dns/squid/ntp/clock-skew were c1's only health gaps — with base infra
   # in place the node must report fully healthy (HTTP 200). Hit health-api
   # directly on :12724 (Prometheus does the same — c1 has no nginx).

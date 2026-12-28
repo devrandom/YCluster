@@ -598,6 +598,27 @@ class NodeHostsEntriesTests(unittest.TestCase):
             got = appmod._node_hosts_entries(client)
         self.assertEqual(got, ['ip-c1 c1 c1.xc', 'ip-amt c1a c1a.xc'])
 
+    def test_site_entry_added_and_bad_site_skipped(self):
+        client = mock.Mock()
+        meta = mock.Mock()
+        client.get_prefix.return_value = [
+            (b'{"hostname": "nas3", "ip": "10.0.1.50", '
+             b'"site": "colo", "site_ip": "203.0.113.10"}', meta),
+            (b'{"hostname": "c2", "ip": "10.0.1.52", '
+             b'"site": "bad.site", "site_ip": "203.0.113.11"}', meta),
+            (b'{"hostname": "c3", "ip": "10.0.1.53", '
+             b'"site": "colo", "site_ip": "not-an-ip"}', meta),
+        ]
+        with mock.patch.object(appmod, 'determine_ip_from_hostname',
+                               return_value=None):
+            got = appmod._node_hosts_entries(client)
+        self.assertEqual(got, [
+            '10.0.1.50 nas3 nas3.xc',
+            '203.0.113.10 nas3.colo.xc',
+            '10.0.1.52 c2 c2.xc',
+            '10.0.1.53 c3 c3.xc',
+        ])
+
 if __name__ == '__main__':
     unittest.main()
 

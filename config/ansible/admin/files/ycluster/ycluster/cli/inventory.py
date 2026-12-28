@@ -8,6 +8,7 @@ import json
 import sys
 
 from ..utils import inventory as inv
+from ..utils import sites
 
 
 def register_inventory_commands(subparsers):
@@ -122,6 +123,8 @@ def _print_hardware(hw):
     _print_disks(hw.get('disks') or [])
     _print_gpus(hw.get('gpus') or [])
     _print_nics(hw.get('nics') or [])
+    if hw.get('ipv4_addresses'):
+        print(f"  IPv4:      {', '.join(hw['ipv4_addresses'])}")
     macs = inv.bmc_macs_from_record(hw)
     print(f"  BMC:       {', '.join(f'{role}={mac}' for role, mac in macs.items()) or '-'}")
     print(f"  OS:        {hw.get('os') or '-'}  kernel {hw.get('kernel') or '-'}")
@@ -198,8 +201,35 @@ def _collect(args):
         print(f"Collecting hardware facts for {hostname}...")
         facts = inv.collect_hardware()
     inv.put_hardware(hostname, facts)
+    site = _apply_site(hostname, facts)
     print(f"Stored at /cluster/nodes/hardware/{hostname}")
+    if site and site.get('changed'):
+        if site['site']:
+            print(f"Site: {site['site']} -> {site['site_ip']} "
+                  f"({hostname}.{site['site']}.xc)")
+        else:
+            print("Site: cleared (no address in a registered site subnet)")
     _print_node(hostname, facts, inv.get_asset(hostname))
+
+
+def _apply_site(hostname, facts):
+    """Match collected IPv4 addresses against the site registry.
+
+    Returns the sites.apply_discovered_site() report, or None when the facts
+    carry no addresses or the node has no usable allocation to update
+    (hardware facts can exist for hosts that never registered).
+    """
+    addresses = facts.get('ipv4_addresses') or []
+    if not addresses:
+        return None
+    try:
+        return sites.apply_discovered_site(hostname, addresses)
+    except KeyError:
+        return None
+    except ValueError as e:
+        print(f"Warning: site match for {hostname} skipped: {e}",
+              file=sys.stderr)
+        return None
 
 
 def _set_asset(args):

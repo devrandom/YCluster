@@ -50,12 +50,14 @@ def list_allocations():
     if not allocations:
         print("No allocations found")
     else:
-        print(f"{'Hostname':<15} {'Type':<8} {'IP':<15} {'MAC':<17} {'Allocated At'}")
-        print("-" * 80)
+        print(f"{'Hostname':<15} {'Type':<8} {'IP':<15} {'MAC':<17} {'Site':<22} {'Allocated At'}")
+        print("-" * 102)
 
         for hostname, allocation in allocations:
             allocated_at = _format_allocated_at(allocation.get('allocated_at', 'Unknown'))
-            print(f"{hostname:<15} {allocation.get('type', 'unknown'):<8} {allocation.get('ip', 'unknown'):<15} {allocation.get('mac', 'unknown'):<17} {allocated_at}")
+            site, site_ip = allocation.get('site'), allocation.get('site_ip')
+            site_display = f"{site} {site_ip}" if site and site_ip else '-'
+            print(f"{hostname:<15} {allocation.get('type', 'unknown'):<8} {allocation.get('ip', 'unknown'):<15} {allocation.get('mac', 'unknown'):<17} {site_display:<22} {allocated_at}")
 
     reserved = _parse_records(client, host_reservation.RESERVED_PREFIX, "reservation")
     if reserved:
