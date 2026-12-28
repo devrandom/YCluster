@@ -609,3 +609,133 @@
     - name: reload systemd
       systemd:
         daemon_reload: yes
+
+
+- name: Mount NFS subtrees on macOS nodes
+  hosts: macos
+  become: yes
+  tags: [nfs]
+  tasks:
+    - name: Skip macOS hosts with no enabled NAS NFS mounts
+      meta: end_host
+      when: >-
+        nas_nfs_mounts_effective | default([])
+        | selectattr('enabled', 'defined')
+        | selectattr('enabled') | list | length == 0
+
+    - name: Create macOS NFS mount points
+      file:
+        path: "{{ item.mount_point }}"
+        state: directory
+        mode: '0755'
+      loop: "{{ nas_nfs_mounts_effective }}"
+      when: item.enabled | bool
+
+    - name: Create macOS NFS mount scripts
+      copy:
+        dest: "/usr/local/bin/nas-nfs-mount-{{ item.name }}.sh"
+        content: |
+          #!/bin/bash
+          # Mount the NAS NFS export (launchd runs this via StartInterval, so a
+          # missing mount at boot is retried without a manual step).
+
+          MOUNT_POINT="{{ item.mount_point }}"
+          SERVER="{{ item.server }}"
+          EXPORT="{{ item.export }}"
+          OPTIONS="{{ item.options }}"
+
+          if mount | grep -q " on $MOUNT_POINT "; then
+              # A hung mount must be force-unmounted before remounting.
+              stat -f %T "$MOUNT_POINT" >/dev/null 2>&1 &
+              STAT_PID=$!
+              sleep 2
+              if kill -0 "$STAT_PID" 2>/dev/null; then
+                  kill "$STAT_PID" 2>/dev/null
+                  wait "$STAT_PID" 2>/dev/null
+                  echo "$(date): Stale mount detected, force unmounting"
+                  diskutil unmount force "$MOUNT_POINT" 2>/dev/null || umount -f "$MOUNT_POINT" 2>/dev/null
+                  sleep 1
+              else
+                  wait "$STAT_PID"
+                  if [ $? -eq 0 ]; then
+                      exit 0
+                  fi
+                  echo "$(date): Mount check failed, force unmounting"
+                  diskutil unmount force "$MOUNT_POINT" 2>/dev/null || umount -f "$MOUNT_POINT" 2>/dev/null
+                  sleep 1
+              fi
+          fi
+
+          mkdir -p "$MOUNT_POINT"
+          echo "$(date): Mounting $SERVER:$EXPORT to $MOUNT_POINT"
+          if /sbin/mount_nfs -o "$OPTIONS" "$SERVER:$EXPORT" "$MOUNT_POINT"; then
+              echo "$(date): Mount successful"
+              exit 0
+          fi
+          # A concurrent mount (launchd + ansible) may have won the race.
+          mount | grep -q " on $MOUNT_POINT " && exit 0
+          echo "$(date): Mount failed, will retry next interval"
+          exit 1
+        mode: '0755'
+      loop: "{{ nas_nfs_mounts_effective }}"
+      when: item.enabled | bool
+      notify: reload macOS NAS NFS launchdaemons
+
+    - name: Create macOS NFS mount LaunchDaemons
+      copy:
+        dest: "/Library/LaunchDaemons/com.ycluster.nas-nfs-{{ item.name }}.plist"
+        content: |
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+              <key>Label</key>
+              <string>com.ycluster.nas-nfs-{{ item.name }}</string>
+              <key>ProgramArguments</key>
+              <array>
+                  <string>/usr/local/bin/nas-nfs-mount-{{ item.name }}.sh</string>
+              </array>
+              <key>RunAtLoad</key>
+              <true/>
+              <key>StartInterval</key>
+              <integer>60</integer>
+              <key>StandardOutPath</key>
+              <string>/tmp/nas-nfs-{{ item.name }}.log</string>
+              <key>StandardErrorPath</key>
+              <string>/tmp/nas-nfs-{{ item.name }}.log</string>
+          </dict>
+          </plist>
+        mode: '0644'
+      loop: "{{ nas_nfs_mounts_effective }}"
+      when: item.enabled | bool
+      notify: reload macOS NAS NFS launchdaemons
+
+    - name: Flush the macOS NAS NFS handlers
+      meta: flush_handlers
+
+    - name: Mount macOS NAS NFS shares now
+      command: "/usr/local/bin/nas-nfs-mount-{{ item.name }}.sh"
+      loop: "{{ nas_nfs_mounts_effective }}"
+      when: item.enabled | bool
+      changed_when: false
+
+    - name: Read the macOS mount table
+      command: mount
+      register: macos_nas_nfs_mounts
+      changed_when: false
+
+    - name: Fail if a macOS NAS NFS mount is missing
+      fail:
+        msg: "{{ item.mount_point }} is not an active mount ({{ item.name }})."
+      loop: "{{ nas_nfs_mounts_effective }}"
+      when:
+        - item.enabled | bool
+        - (" on " ~ item.mount_point ~ " ") not in macos_nas_nfs_mounts.stdout
+
+  handlers:
+    - name: reload macOS NAS NFS launchdaemons
+      shell: |
+        launchctl unload /Library/LaunchDaemons/com.ycluster.nas-nfs-{{ item.name }}.plist 2>/dev/null || true
+        launchctl load /Library/LaunchDaemons/com.ycluster.nas-nfs-{{ item.name }}.plist
+      loop: "{{ nas_nfs_mounts_effective }}"
+      when: item.enabled | bool

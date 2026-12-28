@@ -1,2 +1,6 @@
 ansible_user: admin
 ansible_become_flags: "-H -i"
+
+# macOS nodes do not host Incus VMs, so the Linux VM-data export does not
+# apply here; macOS NAS NFS mounts come from nas_nfs_mounts_extra only.
+vm_data_nfs: false

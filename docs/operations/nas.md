@@ -101,3 +101,17 @@ Without the override the export directory is created on the root filesystem
 instead of the pool. Whole-pool or additional exports go in
 `nas_nfs_exports_extra`.
 
+To export the same subtree to an additional network (for example a site LAN
+that reaches the NAS on a non-cluster subnet), override `nas_nfs_exports` in
+the private host_vars with the extra network appended to
+`vm_data_nfs_export_net`, and add that subnet to
+`host_firewall_networks_extra` so the host firewall lets the NFS port in.
+
+`app/mount-nas-share.yml` mounts any `nas_nfs_mounts_extra` entries on the
+Linux compute hosts (systemd mount units plus retry timers) and on macOS
+hosts (a per-mount launchd retry script). macOS nodes set
+`vm_data_nfs: false` in `group_vars/macos.yml` and use `mount_nfs`-compatible
+mount options (`vers=4.1`, no `nconnect`/`nocto`, and `resvport` because
+macOS defaults to an unprivileged source port that the Linux server's default
+`secure` export rejects).
+
