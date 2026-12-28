@@ -12,10 +12,18 @@ echo "=== YCluster Nvidia Bootstrap $(date) ==="
 # A fresh vendor image can ship a non-baseline UID>=1000 account in `sudo`
 # and/or `lxd` (root-equivalent). Fail here — before we create `admin`,
 # install the SSH key, or register the node — so an unmitigated image is
-# rejected instead of joining the cluster. Only `root` and (once created)
-# `admin` are expected; any other real sudo/lxd member is a preinstall
+# rejected instead of joining the cluster.
+#
+# The steady-state privileged set is `root` plus `admin`. The account
+# invoking this script via sudo ($SUDO_USER) is allowed for the bring-up:
+# someone has to be able to run sudo before `admin` exists, and Ubuntu's
+# installer puts the first user (`dev`) in `sudo`. That account is dropped
+# from sudo/lxd once `admin` is created (see drop_bootstrap_sudo below), so
+# the baseline still holds. Any other sudo/lxd member is a preinstall
 # account that must be removed (or the node re-imaged) first.
 echo "Checking for unexpected privileged (sudo/lxd) accounts..."
+BOOTSTRAP_USER="${SUDO_USER:-}"
+[[ "$BOOTSTRAP_USER" == "root" ]] && BOOTSTRAP_USER=""
 OFFENDERS=()
 COUNT=0
 for GRP in sudo lxd; do
@@ -25,6 +33,10 @@ for GRP in sudo lxd; do
     MEMBERS=$(getent group "$GRP" | cut -d: -f4)
     for MEMBER in ${MEMBERS//,/ }; do
         [[ "$MEMBER" == "root" || "$MEMBER" == "admin" ]] && continue
+        if [[ -n "$BOOTSTRAP_USER" && "$MEMBER" == "$BOOTSTRAP_USER" ]]; then
+            echo "Allowing invoking account '$MEMBER' (group $GRP); it is removed after admin setup"
+            continue
+        fi
         MEMBER_UID=$(getent passwd "$MEMBER" | cut -d: -f3 || true)
         [[ -z "$MEMBER_UID" ]] && continue
         if (( MEMBER_UID >= 1000 )); then
@@ -40,6 +52,21 @@ if (( COUNT > 0 )); then
     exit 1
 fi
 echo "Privileged account check passed"
+
+# Drop the temporary bootstrap invoker from sudo/lxd once `admin` holds the
+# privileged baseline. No-op when the script ran as root directly.
+drop_bootstrap_sudo() {
+    if [[ -z "${BOOTSTRAP_USER:-}" ]]; then
+        return 0
+    fi
+    for GRP in sudo lxd; do
+        if getent group "$GRP" >/dev/null 2>&1 \
+           && id -nG "$BOOTSTRAP_USER" 2>/dev/null | tr ' ' '\n' | grep -qx "$GRP"; then
+            gpasswd -d "$BOOTSTRAP_USER" "$GRP" >/dev/null
+            echo "Removed $BOOTSTRAP_USER from group $GRP"
+        fi
+    done
+}
 
 # API server that served this script
 API_SERVER="{{ api_server }}"
@@ -129,6 +156,8 @@ echo "Disabling SSH password authentication..."
 sed -i 's/^#*PasswordAuthentication.*/PasswordAuthentication no/' /etc/ssh/sshd_config
 sed -i 's/^#*ChallengeResponseAuthentication.*/ChallengeResponseAuthentication no/' /etc/ssh/sshd_config
 systemctl reload ssh
+
+drop_bootstrap_sudo
 
 echo "=== Bootstrap complete ==="
 echo "SSH should now be available at $HOSTNAME (current IP: $(hostname -I | awk '{print $1}'))"

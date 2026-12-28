@@ -94,24 +94,48 @@ def _dscl_stub(membership):
             "}\n" % shlex.quote(membership))
 
 
-def _run_guard(stub_preamble, guard):
+def _run_guard(stub_preamble, guard, env=None):
     script = "set -euo pipefail\n" + stub_preamble + "\n" + guard
     with tempfile.NamedTemporaryFile("w", suffix=".sh", delete=False) as f:
         f.write(script)
         path = f.name
     try:
-        p = subprocess.run(["bash", path], capture_output=True, text=True)
+        full_env = dict(os.environ)
+        full_env.update(env or {})
+        p = subprocess.run(["bash", path], capture_output=True, text=True,
+                           env=full_env)
         return p.returncode, (p.stdout + p.stderr)
     finally:
         os.unlink(path)
 
 
+def _extract_function(rendered, name):
+    """Return the shell source of a top-level `name() { ... }` function."""
+    lines = rendered.splitlines()
+    start = next(i for i, l in enumerate(lines)
+                 if l.strip() == "%s() {" % name)
+    end = next(i for i in range(start + 1, len(lines)) if lines[i] == "}")
+    return "\n".join(lines[start:end + 1]) + "\n"
+
+
+def _demote_stubs(groups, member_groups):
+    """Stubs for the demotion helper: getent groups, `id -nG`, `gpasswd`."""
+    return (
+        _getent_stub(groups, {})
+        + "id() {\n"
+          '  if [[ "${1:-}" == "-nG" ]]; then echo %s; return 0; fi\n'
+          "  return 1\n"
+          "}\n"
+          'gpasswd() { echo "gpasswd:$*"; }\n' % shlex.quote(member_groups))
+
+
 class LinuxVendorGuardTest(unittest.TestCase):
-    def _check(self, groups, passwd, expect_fail, label):
+    def _check(self, groups, passwd, expect_fail, label, sudo_user=None):
+        env = {"SUDO_USER": sudo_user} if sudo_user is not None else {}
         for name in LINUX_TEMPLATES:
             guard = _extract_guard(_render(name), LINUX_START)
             stub = _getent_stub(groups, passwd)
-            rc, out = _run_guard(stub, guard)
+            rc, out = _run_guard(stub, guard, env=env)
             if expect_fail:
                 self.assertNotEqual(rc, 0, "%s: %s should fail" % (name, label))
                 self.assertIn("vendor preinstall account", out)
@@ -146,6 +170,60 @@ class LinuxVendorGuardTest(unittest.TestCase):
         self._check({"sudo": ["admin", "dev"], "lxd": ["root"]},
                     {"admin": 1001, "dev": 1000, "root": 0},
                     True, "dev in sudo is drift on linux")
+
+    def test_invoking_sudo_user_is_allowed(self):
+        # The account running `sudo bash` has to be privileged before `admin`
+        # exists (Ubuntu's installer puts the first user in sudo).
+        self._check({"sudo": ["admin", "dev"], "lxd": ["root"]},
+                    {"admin": 1001, "dev": 1000, "root": 0},
+                    False, "invoking sudo user allowed", sudo_user="dev")
+        for name in LINUX_TEMPLATES:
+            guard = _extract_guard(_render(name), LINUX_START)
+            rc, out = _run_guard(
+                _getent_stub({"sudo": ["admin", "dev"], "lxd": ["root"]},
+                             {"admin": 1001, "dev": 1000, "root": 0}),
+                guard, env={"SUDO_USER": "dev"})
+            self.assertEqual(rc, 0, out)
+            self.assertIn("Allowing invoking account 'dev'", out)
+
+    def test_invoking_user_does_not_excuse_other_accounts(self):
+        self._check({"sudo": ["admin", "dev", "exx"], "lxd": ["root"]},
+                    {"admin": 1001, "dev": 1000, "exx": 1000, "root": 0},
+                    True, "another vendor account still fails", sudo_user="dev")
+
+    def test_root_invoker_grants_no_exemption(self):
+        self._check({"sudo": ["admin", "exx"], "lxd": ["root"]},
+                    {"admin": 1001, "exx": 1000, "root": 0},
+                    True, "SUDO_USER=root grants nothing", sudo_user="root")
+
+    def test_demote_helper_removes_invoker_from_sudo_and_lxd(self):
+        for name in LINUX_TEMPLATES:
+            func = _extract_function(_render(name), "drop_bootstrap_sudo")
+            stub = _demote_stubs({"sudo": ["admin", "dev"],
+                                  "lxd": ["dev"]}, "dev sudo lxd")
+            rc, out = _run_guard(
+                stub, "BOOTSTRAP_USER=dev\n" + func + "drop_bootstrap_sudo\n")
+            self.assertEqual(rc, 0, out)
+            self.assertIn("Removed dev from group sudo", out)
+            self.assertIn("Removed dev from group lxd", out)
+
+    def test_demote_helper_noop_for_root_invocation(self):
+        for name in LINUX_TEMPLATES:
+            func = _extract_function(_render(name), "drop_bootstrap_sudo")
+            stub = _demote_stubs({"sudo": ["admin"]}, "admin sudo")
+            rc, out = _run_guard(
+                stub, "BOOTSTRAP_USER=\n" + func + "drop_bootstrap_sudo\n")
+            self.assertEqual(rc, 0, out)
+            self.assertNotIn("gpasswd:", out)
+
+    def test_guard_runs_before_registration(self):
+        wg = _render("wg-bootstrap.sh.j2")
+        self.assertLess(wg.index(LINUX_START), wg.index("/api/wg/register"))
+        self.assertIn('(( DEV == 1 )) || id "$ADMIN_USER"', wg)
+        for name in ("nas-bootstrap.sh.j2", "nvidia-bootstrap.sh.j2"):
+            rendered = _render(name)
+            self.assertLess(rendered.index(LINUX_START),
+                            rendered.index("/api/allocate"))
 
 
 class MacosVendorGuardTest(unittest.TestCase):

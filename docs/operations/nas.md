@@ -52,6 +52,12 @@ curl -fsSL "$ADMIN_API_URL/bootstrap/wg" | sudo bash -s -- --type nas
 
 Have the cluster admin approve the WireGuard client.
 
+The bootstrap refuses a vendor image that ships any other UID >= 1000 account
+in `sudo` or `lxd` (the steady-state baseline is `root` plus `admin`). The
+account that runs the bootstrap through `sudo` — the installer's `dev` user
+here — is allowed through and removed from `sudo`/`lxd` once `admin` is set
+up, so run the bootstrap as `dev` with `sudo` and do not pre-strip its sudo.
+
 Hostname auto-allocation takes the lowest free number for the node type, so a
 name that must stay unused (for example a box already on the LAN that is not a
 cluster member) has to be reserved first. Otherwise the new NAS takes that

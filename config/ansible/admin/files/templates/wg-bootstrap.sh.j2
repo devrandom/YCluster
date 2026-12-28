@@ -57,6 +57,76 @@ case "$NODE_TYPE" in
 esac
 echo "node_type=$NODE_TYPE dev=$DEV"
 
+if (( DEV == 0 )); then
+    # --- Vendor-account guard ---------------------------------------------
+    # A fresh vendor image can ship a non-baseline UID>=1000 account in
+    # `sudo` and/or `lxd` (root-equivalent). Fail here — before registering
+    # the node or mutating the host (hostname, admin user, SSH) — so an
+    # unmitigated image is rejected instead of joining the cluster. Skipped
+    # in --dev mode (personalised dev box).
+    #
+    # The steady-state privileged set is `root` plus `admin`. The account
+    # invoking this script via sudo ($SUDO_USER) is allowed for the bring-up:
+    # someone has to be able to run sudo before `admin` exists, and Ubuntu's
+    # installer puts the first user (`dev`) in `sudo`. That account is
+    # dropped from sudo/lxd once `admin` is created (see drop_bootstrap_sudo
+    # below), so the baseline still holds. Any other sudo/lxd member is a
+    # preinstall account that must be removed (or the node re-imaged) first.
+    echo "Checking for unexpected privileged (sudo/lxd) accounts..."
+    BOOTSTRAP_USER="${SUDO_USER:-}"
+    [[ "$BOOTSTRAP_USER" == "root" ]] && BOOTSTRAP_USER=""
+    OFFENDERS=()
+    COUNT=0
+    for GRP in sudo lxd; do
+        if ! getent group "$GRP" >/dev/null 2>&1; then
+            continue
+        fi
+        MEMBERS=$(getent group "$GRP" | cut -d: -f4)
+        for MEMBER in ${MEMBERS//,/ }; do
+            [[ "$MEMBER" == "root" || "$MEMBER" == "admin" ]] && continue
+            if [[ -n "$BOOTSTRAP_USER" && "$MEMBER" == "$BOOTSTRAP_USER" ]]; then
+                echo "Allowing invoking account '$MEMBER' (group $GRP); it is removed after admin setup"
+                continue
+            fi
+            MEMBER_UID=$(getent passwd "$MEMBER" | cut -d: -f3 || true)
+            [[ -z "$MEMBER_UID" ]] && continue
+            if (( MEMBER_UID >= 1000 )); then
+                OFFENDERS+=("$MEMBER (group $GRP, uid $MEMBER_UID)")
+                COUNT=$((COUNT+1))
+            fi
+        done
+    done
+    if (( COUNT > 0 )); then
+        echo "ERROR: vendor preinstall account(s) present with sudo/lxd access:" >&2
+        printf '  %s\n' "${OFFENDERS[@]}" >&2
+        echo "Remove the account(s) (homes + authorized_keys) or re-image the node, then re-run bootstrap." >&2
+        exit 1
+    fi
+    echo "Privileged account check passed"
+fi
+
+# Drop the temporary bootstrap invoker from sudo/lxd once `admin` holds the
+# privileged baseline. No-op when the script ran as root directly.
+drop_bootstrap_sudo() {
+    if [[ -z "${BOOTSTRAP_USER:-}" ]]; then
+        return 0
+    fi
+    for GRP in sudo lxd; do
+        if getent group "$GRP" >/dev/null 2>&1 \
+           && id -nG "$BOOTSTRAP_USER" 2>/dev/null | tr ' ' '\n' | grep -qx "$GRP"; then
+            gpasswd -d "$BOOTSTRAP_USER" "$GRP" >/dev/null
+            echo "Removed $BOOTSTRAP_USER from group $GRP"
+        fi
+    done
+}
+
+# Print the PrivateKey value from a wg0.conf. Strip only the leading
+# "PrivateKey = ": the value is base64 that ends in "=" padding, so splitting
+# on every "=" (awk -F'=') would truncate it.
+wg_conf_private_key() {
+    awk '/^PrivateKey[[:space:]]*=/{sub(/^PrivateKey[[:space:]]*=[[:space:]]*/, ""); sub(/[[:space:]]+$/, ""); print; exit}' "$1"
+}
+
 # Install/refresh the ansible SSH pubkey for both the admin user and root.
 # Idempotent: appends only if the line isn't already present. Used both on
 # fresh bootstrap and on the early-exit path below.
@@ -88,11 +158,14 @@ SSHKEY
 }
 
 # --- early exit: already bootstrapped ------------------------------------
-# If wg0.conf is present with a PrivateKey, treat the node as already
-# registered. Refresh SSH keys (idempotent), bounce the tunnel, and exit
-# without re-registering or polling for approval.
+# If wg0.conf is present with a PrivateKey and the host-level setup has also
+# run (`admin` exists; or --dev mode), treat the node as already registered.
+# Refresh SSH keys (idempotent), bounce the tunnel, and exit without
+# re-registering or polling for approval. A half-configured node (aborted
+# first run, e.g. a guard failure) falls through and finishes setup.
 if [[ -s /etc/wireguard/wg0.conf ]] \
-   && grep -q '^PrivateKey' /etc/wireguard/wg0.conf; then
+   && grep -q '^PrivateKey' /etc/wireguard/wg0.conf \
+   && { (( DEV == 1 )) || id "$ADMIN_USER" &>/dev/null; }; then
     echo "wg0.conf already present — skipping register/poll"
     install_ssh_keys
     systemctl enable wg-quick@wg0
@@ -126,14 +199,23 @@ umask 077
 KEY_FILE=/etc/wireguard/wg0.key
 PRIVKEY=""
 if [[ -s "$KEY_FILE" ]]; then
-    PRIVKEY=$(cat "$KEY_FILE")
-    echo "reusing private key from $KEY_FILE"
-elif [[ -s /etc/wireguard/wg0.conf ]]; then
-    PRIVKEY=$(awk -F' *= *' '/^PrivateKey/{print $2; exit}' /etc/wireguard/wg0.conf)
-    if [[ -n "$PRIVKEY" ]]; then
+    KEY_CANDIDATE=$(cat "$KEY_FILE")
+    if printf '%s\n' "$KEY_CANDIDATE" | wg pubkey >/dev/null 2>&1; then
+        PRIVKEY="$KEY_CANDIDATE"
+        echo "reusing private key from $KEY_FILE"
+    else
+        echo "WARN: ignoring invalid key in $KEY_FILE"
+    fi
+fi
+if [[ -z "$PRIVKEY" ]] && [[ -s /etc/wireguard/wg0.conf ]]; then
+    KEY_CANDIDATE=$(wg_conf_private_key /etc/wireguard/wg0.conf)
+    if [[ -n "$KEY_CANDIDATE" ]] && printf '%s\n' "$KEY_CANDIDATE" | wg pubkey >/dev/null 2>&1; then
+        PRIVKEY="$KEY_CANDIDATE"
         echo "reusing private key from /etc/wireguard/wg0.conf"
         printf '%s\n' "$PRIVKEY" > "$KEY_FILE"
         chmod 600 "$KEY_FILE"
+    elif [[ -n "$KEY_CANDIDATE" ]]; then
+        echo "WARN: ignoring invalid PrivateKey in /etc/wireguard/wg0.conf"
     fi
 fi
 if [[ -z "$PRIVKEY" ]]; then
@@ -198,40 +280,6 @@ echo "wrote /etc/wireguard/wg0.conf"
 rm -f "$KEY_FILE"
 
 if (( DEV == 0 )); then
-    # --- Vendor-account guard -------------------------------------------
-    # A fresh vendor image can ship a non-baseline UID>=1000 account in
-    # `sudo` and/or `lxd` (root-equivalent). Fail before we mutate the host
-    # (hostname, admin user, SSH) so an unmitigated image is rejected instead
-    # of joining the cluster. Skipped in --dev mode (personalised dev box).
-    # Only `root` and (once created) `admin` are expected; any other real
-    # sudo/lxd member is a preinstall account that must be removed (or the
-    # node re-imaged) first.
-    echo "Checking for unexpected privileged (sudo/lxd) accounts..."
-    OFFENDERS=()
-    COUNT=0
-    for GRP in sudo lxd; do
-        if ! getent group "$GRP" >/dev/null 2>&1; then
-            continue
-        fi
-        MEMBERS=$(getent group "$GRP" | cut -d: -f4)
-        for MEMBER in ${MEMBERS//,/ }; do
-            [[ "$MEMBER" == "root" || "$MEMBER" == "admin" ]] && continue
-            MEMBER_UID=$(getent passwd "$MEMBER" | cut -d: -f3 || true)
-            [[ -z "$MEMBER_UID" ]] && continue
-            if (( MEMBER_UID >= 1000 )); then
-                OFFENDERS+=("$MEMBER (group $GRP, uid $MEMBER_UID)")
-                COUNT=$((COUNT+1))
-            fi
-        done
-    done
-    if (( COUNT > 0 )); then
-        echo "ERROR: vendor preinstall account(s) present with sudo/lxd access:" >&2
-        printf '  %s\n' "${OFFENDERS[@]}" >&2
-        echo "Remove the account(s) (homes + authorized_keys) or re-image the node, then re-run bootstrap." >&2
-        exit 1
-    fi
-    echo "Privileged account check passed"
-
     # Set hostname
     hostnamectl set-hostname "$NEW_HOSTNAME"
     if ! grep -q "127.0.1.1.*$NEW_HOSTNAME" /etc/hosts; then
@@ -255,6 +303,8 @@ if (( DEV == 0 )); then
     sed -i 's/^#*PasswordAuthentication.*/PasswordAuthentication no/' /etc/ssh/sshd_config
     sed -i 's/^#*ChallengeResponseAuthentication.*/ChallengeResponseAuthentication no/' /etc/ssh/sshd_config
     systemctl reload ssh || true
+
+    drop_bootstrap_sudo
 else
     echo "dev mode: skipping hostname / admin user / SSH hardening"
 fi

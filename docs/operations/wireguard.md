@@ -8,6 +8,10 @@ Remote nodes live on `10.0.1.0/24`. They get a cluster hostname and IP just like
 
 ## Joining a remote node
 
+The bootstrap fails against a vendor image that has a non-baseline UID >= 1000
+account in `sudo` or `lxd`; the account that invokes the bootstrap via `sudo`
+is allowed through and dropped from `sudo`/`lxd` once `admin` is in place.
+
 Hostname auto-allocation picks the lowest free number for the node type. To
 keep a name free (e.g. one already used by a machine that is not a cluster
 member), reserve it on a core node before the node registers:
