@@ -70,3 +70,34 @@ ycluster dhcp reserve nas2        # on a core node; the new NAS then gets nas3
 Reserving is skipped by both the LAN DHCP allocator and the WireGuard register
 path. Release it with `ycluster dhcp unreserve <hostname>`.
 
+## Storage pool
+
+The bootstrap does not install ZFS. Install it and create one RAIDZ1 pool
+named after the NAS number (`near<N>` for `nas<N>`) across the four rotating
+drives:
+
+```console
+sudo apt-get install -y zfsutils-linux
+sudo zpool create -o ashift=12 -O compression=on near3 raidz1 \
+  /dev/disk/by-id/ata-DISK1 /dev/disk/by-id/ata-DISK2 \
+  /dev/disk/by-id/ata-DISK3 /dev/disk/by-id/ata-DISK4
+```
+
+Use the `/dev/disk/by-id/` paths (not `/dev/sdX`) so the pool does not depend
+on probe order. The pool name becomes its mountpoint (`/near3`), and
+`ashift=12` matches the drives' 4K physical sectors. `zfsutils-linux` also
+installs the monthly scrub cron and `zfs-zed`; the `zfs-pool-exporter` timer
+from `app/setup-nas.yml` picks the pool up on its next run.
+
+`app/setup-nas.yml` exports `nas_nfs_export`, whose shared default is
+`/near1/vm`. On a NAS whose pool is not `near1`, override it in the private
+host_vars (for example `nas_nfs_export: /near3/vm`), then re-run:
+
+```console
+./run-playbook.sh app/setup-nas.yml --limit nas3
+```
+
+Without the override the export directory is created on the root filesystem
+instead of the pool. Whole-pool or additional exports go in
+`nas_nfs_exports_extra`.
+
