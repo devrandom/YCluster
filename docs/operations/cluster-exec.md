@@ -25,8 +25,9 @@ run(command="cd /etc/ansible && ./run-playbook.sh admin/install-ycluster-package
     hostname="localhost")
 ```
 
-Avoid the use of `ssh` inside the command — specify the hostname as a tool
-argument instead.
+For a single-host command, specify the `hostname` as a tool argument instead of
+nesting `ssh` inside the command. Nesting `ssh` is allowed when a command
+needs to reach a second host (e.g. a relay or storage node driving a transfer).
 
 ## SSH connection reuse
 

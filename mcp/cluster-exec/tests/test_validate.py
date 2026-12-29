@@ -14,11 +14,11 @@ class ValidateCommandTests(unittest.TestCase):
         self.assertIsNotNone(msg, f"expected denied, got allowed: {command!r}")
         self.assertIn(fragment, msg or "")
 
-    def test_ssh_denied(self) -> None:
-        self.denied("ssh host cmd", "use the hostname argument")
+    def test_ssh_allowed(self) -> None:
+        self.allowed("ssh host cmd")
 
-    def test_ssh_denied_in_pipe(self) -> None:
-        self.denied("echo hi | ssh host", "use the hostname argument")
+    def test_ssh_allowed_in_pipe(self) -> None:
+        self.allowed("echo hi | ssh host")
 
     def test_head_denied_without_minus_one(self) -> None:
         self.denied("head file", "head_lines")
@@ -59,7 +59,7 @@ class ValidateCommandTests(unittest.TestCase):
         self.allowed("sudo sleep 30")
 
     def test_separators_start_new_command(self) -> None:
-        self.denied("ls; ssh host", "use the hostname argument")
+        self.allowed("ls; ssh host")
         self.denied("ls && head file", "head_lines")
         self.allowed("ls; head -1 file")
 
