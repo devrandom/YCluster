@@ -27,6 +27,14 @@ services:
       - 'BYPASS_ADMIN_ACCESS_CONTROL=False'
       # Forward user identity headers downstream for per-user attribution
       - 'ENABLE_FORWARD_USER_INFO_HEADERS=True'
+      # Keep the stdlib JSON codec in the app's own request/response path.
+      # orjson is unpatched upstream: 3.11.9 (and 3.12/3.13) has an OOB
+      # write in the compact serializer (CVE-2026-120506) and a loads()
+      # key-cache collision issue (CVE-2026-111182). With orjson on,
+      # FastAPI's 422 validation echo serializes attacker-shaped nested
+      # arrays through the affected serializer. Re-enable once the image
+      # ships a patched orjson (or is migrated off it).
+      - 'ENABLE_ORJSON=false'
       # Offline model/tokeniser caches. The image bakes them under
       # /opt/openwebui-cache (build-open-webui.yml patches the Dockerfile to
       # move them there); the default paths under /app/backend/data are hidden
