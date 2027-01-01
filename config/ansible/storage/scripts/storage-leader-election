@@ -22,6 +22,18 @@ LEADER_KEY="/cluster/leader/app"
 NODE_ID=$(hostname)
 LOCK_FILE="/var/run/etcd-leader.lock"
 LEASE_FILE="/var/run/etcd-lease.lease"
+# Leader-state sentinel: created when this node acquires leadership, removed
+# at the top of stop_all_services(). Leader-gated units check it in their
+# ExecCondition= (frpc.service), so a unit that gets killed and has
+# Restart= set cannot come back up on a node that is no longer the leader —
+# a respawned frpc raced the new leader for the frp tunnel names and stole
+# the public tunnel.
+LEADER_STATE_FILE="/run/ycluster-storage-leader"
+# How long stop_all_services() waits for the leader unit set to stop before
+# falling back to the forced teardown. Keep this modest: the old leader
+# still holds the RBD exclusive lock during the wait, and the new leader
+# only retries its rbd map for ~15s (user-rbd-manager: 5 x 3s).
+STOP_WAIT_SECONDS=60
 
 # Function to cleanup on exit
 cleanup() {
@@ -39,6 +51,11 @@ cleanup() {
 }
 
 trap cleanup SIGTERM SIGINT EXIT
+
+# A sentinel left behind by a killed election must not let a non-leader
+# start leader-gated units: clear it here; start_all_services() re-creates
+# it on acquiring leadership.
+rm -f "$LEADER_STATE_FILE"
 
 # Function to attempt leadership
 attempt_leadership() {
@@ -110,9 +127,59 @@ check_critical_services() {
     fi
 }
 
+# Units to stop on step-down: the fixed backing units plus every unit that
+# is PartOf=ycluster-apps.target. The target itself is in the list to
+# propagate the stop to its PartOf units, but waiting on it alone is not
+# enough — the target's own stop job completes immediately while the
+# propagated app stops are still in flight (PartOf= adds no ordering).
+leader_units() {
+    local app_units
+
+    app_units=$(systemctl show -p ConsistsOf --value ycluster-apps.target 2>/dev/null || true)
+    echo "ycluster-apps.target docker-registry frpc qdrant postgresql@16-main misc-rbd user-rbd $app_units"
+}
+
+# Wait until every unit in the remaining arguments is inactive, polling for
+# at most $1 seconds. A unit in the "failed" state (e.g. an ExecStop that
+# exited non-zero) or any unreadable state counts as NOT stopped, so the
+# caller falls through to the forceful teardown instead of skipping the
+# XFS/LUKS release. Returns 0 once all are inactive.
+wait_for_units_inactive() {
+    local timeout="$1"
+    shift
+    local deadline=$((SECONDS + timeout))
+    local u state all_inactive
+
+    while :; do
+        all_inactive=1
+        for u in "$@"; do
+            state=$(systemctl show -p ActiveState --value "$u" 2>/dev/null || true)
+            if [ "$state" = "inactive" ]; then
+                continue
+            fi
+            if [ "$state" = "failed" ]; then
+                echo "Unit $u failed while stopping; forcing cleanup"
+                return 1
+            fi
+            all_inactive=0
+        done
+        if [ "$all_inactive" = 1 ]; then
+            return 0
+        fi
+        if [ "$SECONDS" -ge "$deadline" ]; then
+            return 1
+        fi
+        sleep 1
+    done
+}
+
 # Function to start all services
 start_all_services() {
     echo "Starting all services as storage leader"
+
+    # Arm the sentinel before starting anything leader-gated (frpc.service
+    # requires it via ExecCondition=).
+    touch "$LEADER_STATE_FILE"
     
     # Start user RBD first - other services depend on it
     systemctl start user-rbd
@@ -152,93 +219,42 @@ start_all_services() {
 
 # Function to stop all services
 stop_all_services() {
+    # Disarm the sentinel first: leader-gated units (frpc.service has
+    # ExecCondition= on it) must not be able to come back up on a
+    # node that is no longer leader, not even through Restart= after a kill.
+    rm -f "$LEADER_STATE_FILE"
+
     echo "Lost storage leadership - attempting graceful shutdown first"
-    
-    # Try graceful shutdown first with timeout
-    echo "Attempting graceful service shutdown (5 second timeout)"
-    timeout 5s systemctl stop ycluster-apps.target &
-    timeout 5s systemctl stop docker-registry &
-    timeout 5s systemctl stop frpc &
-    timeout 5s systemctl stop misc-rbd &
-    timeout 5s systemctl stop user-rbd &
-    sleep 5
-    wait
 
-    # Check if services are still running an force cleanup if needed
-    if pgrep -f postgres >/dev/null || pgrep -f qdrant >/dev/null || pgrep -f frpc >/dev/null || docker ps -q --filter "name=docker-registry" | grep -q .; then
-        echo "Graceful shutdown failed or timed out - forcing aggressive cleanup"
+    # Stop the whole leader unit set in one transaction and then wait for
+    # the units to actually exit. The old shape — a per-unit `timeout 5s
+    # systemctl stop` — gave up on the client side after 5s while the app
+    # stops were still in flight (only vikunja finished) and then
+    # force-unmounted the RBD out from under the still-running apps.
+    # postgresql and qdrant were not in the graceful list at all, so the
+    # legacy pgrep "still running" check always tripped.
+    local units
+    units=$(leader_units)
 
-        # Force kill processes immediately
-        echo "Force killing PostgreSQL processes"
-        pkill -9 postgres || true
-        
-        echo "Force killing Qdrant processes"
-        pkill -9 qdrant || true
-        
-        echo "Force killing frpc processes"
-        pkill -9 frpc || true
-        
-        echo "Force stopping Docker registry container"
-        docker stop docker-registry || true
-        docker rm -f docker-registry || true
-        
-        # Force XFS shutdown to abandon all I/O immediately (only if mounted)
-        echo "Force shutting down XFS filesystems"
-        if mountpoint -q /rbd/misc; then
-            xfs_io -x -c "shutdown" /rbd/misc || true
-        fi
-        if mountpoint -q /rbd/user; then
-            xfs_io -x -c "shutdown" /rbd/user || true
-        fi
-        
-        # Force unmount filesystems (in parallel)
-        echo "Force unmounting RBD filesystems"
-        umount -f -l /rbd/misc &
-        umount -f -l /rbd/user &
-        wait
-        
-        # Force close LUKS devices and unmap RBDs (in parallel with timeout)
-        echo "Force closing LUKS devices and unmapping RBD devices"
-        timeout 10s rbd unmap -o force /dev/rbd/rbd/user &
-        timeout 10s rbd unmap -o force /dev/rbd/rbd/misc &
-        
-        # Force close LUKS device with aggressive methods
-        (
-            # Try cryptsetup close first
-            timeout 5s cryptsetup close user || \
-            # If that fails, use dmsetup with wipe_table for maximum aggression
-            (dmsetup wipe_table --force user || \
-             dmsetup remove --force --retry user || \
-             echo "Failed to remove LUKS mapper user")
-        ) &
-        
-        timeout 10s rbd unmap -o force /dev/rbd/rbd/user &
-        wait
-        
-        echo "Aggressive cleanup completed"
-    else
+    echo "Attempting graceful service shutdown ($STOP_WAIT_SECONDS second timeout)"
+    systemctl stop --no-block $units || true
+    if wait_for_units_inactive "$STOP_WAIT_SECONDS" $units; then
         echo "Graceful shutdown successful"
-    fi
-    
-    # Clean up lock files
-    echo "Cleaning up lock files"
-    rm -f /var/run/misc-rbd.lock || true
-    rm -f /var/run/user-rbd.lock || true
-    
-    # Check if services are still running and force cleanup if needed
-    if pgrep -f postgres >/dev/null || pgrep -f qdrant >/dev/null || pgrep -f frpc >/dev/null || docker ps -q --filter "name=docker-registry" | grep -q .; then
+    else
         echo "Graceful shutdown failed or timed out - forcing aggressive cleanup"
-        
+
         # Force kill processes immediately
         echo "Force killing PostgreSQL processes"
         pkill -9 postgres || true
-        
+
         echo "Force killing Qdrant processes"
         pkill -9 qdrant || true
-        
+
+        # frpc cannot respawn (the sentinel is gone, so ExecCondition fails),
+        # but kill it now so the frp tunnel is released immediately.
         echo "Force killing frpc processes"
         pkill -9 frpc || true
-        
+
         echo "Force stopping Docker registry container"
         docker stop docker-registry || true
         docker rm -f docker-registry || true
@@ -254,18 +270,18 @@ stop_all_services() {
         if mountpoint -q /rbd/user; then
             xfs_io -x -c "shutdown" /rbd/user || true
         fi
-        
+
         # Force unmount filesystems (in parallel)
         echo "Force unmounting RBD filesystems"
         umount -f -l /rbd/misc &
         umount -f -l /rbd/user &
         wait
-        
+
         # Force close LUKS devices and unmap RBDs (in parallel with timeout)
         echo "Force closing LUKS devices and unmapping RBD devices"
         timeout 10s rbd unmap -o force /dev/rbd/rbd/user &
         timeout 10s rbd unmap -o force /dev/rbd/rbd/misc &
-        
+
         # Force close LUKS device with aggressive methods
         (
             # Try cryptsetup close first
@@ -275,15 +291,13 @@ stop_all_services() {
              dmsetup remove --force --retry user || \
              echo "Failed to remove LUKS mapper user")
         ) &
-        
+
         timeout 10s rbd unmap -o force /dev/rbd/rbd/user &
         wait
-        
+
         echo "Aggressive cleanup completed"
-    else
-        echo "Graceful shutdown successful"
     fi
-    
+
     # Clean up lock files
     echo "Cleaning up lock files"
     rm -f /var/run/misc-rbd.lock || true

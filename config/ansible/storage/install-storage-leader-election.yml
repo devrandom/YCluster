@@ -47,6 +47,11 @@
           ExecStart=/usr/local/lib/cluster/storage-leader-election
           Restart=always
           RestartSec=5
+          # stop_all_services() waits up to 60s for the leader unit set to
+          # stop, then runs the forced teardown (up to ~20s more). Allow that
+          # to finish on `systemctl restart` / reboot instead of being
+          # SIGKILLed at the default 90s.
+          TimeoutStopSec=150
           User=root
           EnvironmentFile=-/etc/default/cluster-heartbeat
 

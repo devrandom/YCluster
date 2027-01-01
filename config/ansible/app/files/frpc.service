@@ -6,6 +6,15 @@ Wants=network.target
 [Service]
 Type=exec
 EnvironmentFile=/etc/ycluster/etcd-client.env
+# Leader-gated: storage-leader-election creates this sentinel on acquiring
+# leadership and removes it when stepping down. ExecCondition runs on every
+# start attempt — including the auto-restart of Restart=always — and exits 1
+# when the sentinel is gone, which systemd records as "condition skip" and
+# does not restart. So a frpc killed on a node that is no longer the leader
+# cannot respawn and steal the http/https frp tunnel names from the new
+# leader. (A [Unit] ConditionPathExists= would NOT be re-checked on that
+# path: the unit is still UNIT_ACTIVATING while in auto-restart.)
+ExecCondition=/usr/bin/test -e /run/ycluster-storage-leader
 ExecStart=/usr/local/bin/frpc-start
 Restart=always
 RestartSec=5

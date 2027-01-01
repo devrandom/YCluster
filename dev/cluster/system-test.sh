@@ -1066,6 +1066,24 @@ sec_failover() {
     $SSH c1 "curl -s --max-time 5 -o /dev/null -w '%{http_code}' -H 'Host: admin.$(etcd_domain)' http://${IP[f1]}/status | grep -q 401"
   ok "frp client re-homed: f1:80 serves again"
 
+  # The old leader must have released the tunnel and the app stack, and the
+  # leader sentinel must have followed leadership: a frpc left behind (e.g.
+  # respawned by Restart= after a kill) races the new leader for the frp
+  # tunnel names and steals the public tunnel.
+  retry 45 3 "frpc stopped on old leader $old" \
+    $SSH "$old" "test \"\$(systemctl show -p ActiveState --value frpc)\" = inactive && test \"\$(systemctl show -p SubState --value frpc)\" = dead"
+  retry 45 3 "app stack stopped on old leader $old" \
+    $SSH "$old" "! systemctl is-active --quiet ycluster-apps.target"
+  $SSH "$old" "test ! -e /run/ycluster-storage-leader" \
+    || die "leader sentinel still present on old leader $old"
+  retry 15 2 "leader sentinel present on new leader $new" \
+    $SSH "$new" "test -e /run/ycluster-storage-leader"
+  # Direct gate check: on the old leader the sentinel is gone, so a manual
+  # start of frpc must be skipped by ExecCondition and leave it inactive.
+  $SSH "$old" "systemctl start frpc; test \"\$(systemctl show -p ActiveState --value frpc)\" = inactive" \
+    || die "frpc started on non-leader $old despite missing sentinel"
+  ok "old leader $old released frpc + apps; leader sentinel moved to $new"
+
   # State followed leadership: the new leader binds the same shared backing,
   # so it serves the SAME postgres — authentik DB, the smoke user created in
   # section 9, and the usage rows drained in section 11 must all be there.
