@@ -221,7 +221,7 @@
         content: |
           [Unit]
           Description=Receipt Wrangler (receipt capture / expense tracking)
-          After=network.target docker.service user-rbd.service
+          After=network.target docker.service user-rbd.service authentik.service
           Requires=docker.service user-rbd.service
           PartOf=ycluster-apps.target
 
@@ -254,6 +254,11 @@
       command: systemctl reenable wrangler.service
       when: wrangler_service_file.changed
 
+    # Enabled on every storage node, like the other leader-gated apps: the
+    # unit is PartOf=ycluster-apps.target (no [Install] on the target, so it
+    # never starts at boot) and only the leader starts the target. This is
+    # what makes Wrangler follow leadership without a re-run of this
+    # playbook; storage-leader-election stops it on step-down.
     - name: Enable Wrangler service
       systemd:
         name: wrangler.service
@@ -418,16 +423,6 @@
           run /usr/local/lib/cluster/wrangler-manager start on the leader and
           check the wrangler-bootstrap output
       when: is_storage_leader and wrangler_default_login.stdout | default('') == '200'
-
-    # Non-leaders must not run Wrangler: it owns the leader's PostgreSQL and
-    # /rbd/user mount, so a stale instance from a previous leader tenure must
-    # not survive a re-provision.
-    - name: Stop Wrangler on non-leaders
-      systemd:
-        name: wrangler.service
-        state: stopped
-        enabled: no
-      when: not is_storage_leader
 
   handlers:
     - name: reload nginx
