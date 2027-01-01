@@ -96,9 +96,9 @@ code); re-pin via `deps-tidy-src` on the next deliberate frp bump.
 
 ## S9 — zulip (pinned source build)
 
-`zulip_repo_sha` (docker-zulip 12.1-0 release commit) and `zulip_src_sha`
-(upstream zulip/zulip 12.1 release commit) are pinned in `build-zulip.yml`;
-the operational image tag stays `zulip_version: 12.1-0`. `ext/docker-zulip`
+`zulip_repo_sha` (docker-zulip 12.7-0 release commit) and `zulip_src_sha`
+(upstream zulip/zulip 12.7 release commit) are pinned in `build-zulip.yml`;
+the operational image tag stays `zulip_version: 12.7-0`. `ext/docker-zulip`
 is checked out at `zulip_repo_sha` via `just deps-src-checkout` → **in sync,
 no drift**. Source pins are commit SHAs per AGENTS.md "pin source to a git SHA".
 

@@ -41,8 +41,24 @@ def _sort_specs(specs: Iterable[Spec]) -> list[Spec]:
     return sorted(set(specs))
 
 
-def _dependency_names(entries) -> set[str]:
-    return {d["name"] for d in entries if isinstance(d, dict) and d.get("name")}
+def _dependency_edges(entries) -> list[tuple[str, frozenset[str]]]:
+    """Return ``(name, extras)`` edges from a uv dependency list."""
+    edges: list[tuple[str, frozenset[str]]] = []
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        name = entry.get("name")
+        if not name:
+            continue
+        extras: list[str] = []
+        for key in ("extra", "extras"):
+            value = entry.get(key)
+            if isinstance(value, str):
+                extras.append(value)
+            elif isinstance(value, list):
+                extras.extend(item for item in value if isinstance(item, str))
+        edges.append((name, frozenset(extras)))
+    return edges
 
 
 def _apk_release(value: str) -> str:
@@ -115,21 +131,21 @@ def _root_project(data: dict) -> dict | None:
     return None
 
 
-def _seed_names(root: dict | None, select: str) -> set[str]:
-    """Return the direct dependency names to seed the closure with.
+def _seed_edges(root: dict | None, select: str) -> list[tuple[str, frozenset[str]]]:
+    """Return the direct dependency edges to seed the closure with.
 
     For ``base``, the root project's own ``dependencies`` (the ``[project]
     dependencies`` from pyproject). For a group name, that group's deps from
     ``dev-dependencies`` (falling back to ``metadata.requires-dev``).
     """
     if root is None:
-        return set()
+        return []
     if select == "base":
-        return _dependency_names(root.get("dependencies", []))
+        return _dependency_edges(root.get("dependencies", []))
     groups = root.get("dev-dependencies")
     if groups is None:
         groups = (root.get("metadata") or {}).get("requires-dev") or {}
-    return _dependency_names(groups.get(select, []))
+    return _dependency_edges(groups.get(select, []))
 
 
 def specs_from_uv_lock(path: str, select: str = "all") -> list[Spec]:
@@ -151,14 +167,23 @@ def specs_from_uv_lock(path: str, select: str = "all") -> list[Spec]:
     with open(path, "rb") as fh:
         data = tomllib.load(fh)
 
-    by_name: dict[str, list[tuple[str | None, list[str]]]] = {}
+    Dependency = tuple[str, frozenset[str]]
+    by_name: dict[
+        str,
+        list[tuple[str | None, list[Dependency], dict[str, list[Dependency]]]],
+    ] = {}
     for pkg in data.get("package", []):
         name = pkg.get("name")
         if not name:
             continue
         version = pkg.get("version")
-        deps = _dependency_names(pkg.get("dependencies", []))
-        by_name.setdefault(name, []).append((version, deps))
+        deps = _dependency_edges(pkg.get("dependencies", []))
+        optional = pkg.get("optional-dependencies") or {}
+        optional_deps = {
+            extra: _dependency_edges(entries or [])
+            for extra, entries in optional.items()
+        }
+        by_name.setdefault(name, []).append((version, deps, optional_deps))
 
     root = _root_project(data)
     if select == "all":
@@ -166,19 +191,23 @@ def specs_from_uv_lock(path: str, select: str = "all") -> list[Spec]:
         included = {name for name in by_name if name != root_name}
     else:
         included: set[str] = set()
-        stack = list(_seed_names(root, select))
+        seen: set[Dependency] = set()
+        stack = list(_seed_edges(root, select))
         while stack:
-            name = stack.pop()
-            if name in included:
+            name, extras = stack.pop()
+            if (name, extras) in seen:
                 continue
+            seen.add((name, extras))
             included.add(name)
-            for version, deps in by_name.get(name, []):
+            for version, deps, optional_deps in by_name.get(name, []):
                 if version:
                     stack.extend(deps)
+                    for extra in extras:
+                        stack.extend(optional_deps.get(extra, []))
 
     specs: list[Spec] = []
     for name in included:
-        for version, _deps in by_name.get(name, []):
+        for version, _deps, _optional_deps in by_name.get(name, []):
             if version:
                 specs.append((name, version))
     return _sort_specs(specs)

@@ -31,7 +31,7 @@
   hosts: storage
   become: yes
   vars:
-    zulip_version: "12.1-0"
+    zulip_version: "12.7-0"
     zulip_port: "{{ zulip_local_port | default('8484') }}"
     # Fixed compose subnet the egress filter references. Single source for
     # the filter; the systemd unit passes it to zulip-manager, which writes

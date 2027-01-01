@@ -1,7 +1,7 @@
 # Zulip Operations
 
 Zulip is the cluster's self-hosted chat/messaging server, running the
-official `docker-zulip` compose stack (release `12.1-0`, Zulip 12.1)
+official `docker-zulip` compose stack (release `12.7-0`, Zulip 12.7)
 built in-cluster from source. This is the operational runbook:
 initial bootstrap, day-to-day operation, upgrade, and leader-change and
 backup notes.
@@ -18,7 +18,7 @@ Everything lives under `/etc/zulip`:
 | Component | Detail |
 |-----------|--------|
 | Compose project | `zulip` (`/etc/zulip/docker-compose.yml`) |
-| Web container | `registry.xc:5000/zulip:12.1-0` |
+| Web container | `registry.xc:5000/zulip:12.7-0` |
 | Web publish | `127.0.0.1:8484` → container :80 (loopback only; host nginx is the sole ingress) |
 | Bundled services | `memcached`, `rabbitmq`, `redis` (ephemeral, stack-private network) |
 | Postgres | shared cluster Postgres, database + role `zulip` |

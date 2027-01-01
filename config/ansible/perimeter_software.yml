@@ -160,8 +160,8 @@ perimeter_software:
     # osv-feed [tracking.container]; manifest-driven, no packages list
     osv_packages: []
     # package: container image (PyPI manifest)
-    # pin_source: app/build-zulip.yml zulip v12.1-0 (docker-zulip 9a0bd360..., src 7d85fc15...)
-    # manifest: config/ansible/monitoring/container-manifests/zulip.manifest (--uv-select prod, 182 pkgs)
+    # pin_source: app/build-zulip.yml zulip v12.7-0 (docker-zulip 5b15a963..., src 9f841c64...)
+    # manifest: config/ansible/monitoring/container-manifests/zulip.manifest (--uv-select prod, 201 pkgs)
   - name: comfyui
     # comfy.<domain>. Gated by the IdP edge forward-auth (auth_request
     # /outpost.goauthentik.io/auth/nginx in comfyui-locations.conf); the app

@@ -49,6 +49,50 @@ sdist = { url = "https://example/black.tar.gz", hash = "sha256:w", size = 1 }
 wheels = []
 """
 
+UV_EXTRAS_FIXTURE = """\
+version = 1
+revision = 3
+requires-python = ">=3.11"
+
+[[package]]
+name = "webapp-server"
+version = "0.1.0"
+source = { virtual = "." }
+dependencies = []
+dev-dependencies = { prod = [{ name = "jsonlib", extra = ["fast"] }] }
+
+[[package]]
+name = "jsonlib"
+version = "1.0.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [{ name = "base-dep" }]
+
+[package.optional-dependencies]
+fast = [{ name = "jsonlib-fast" }]
+slow = [{ name = "jsonlib-slow" }]
+
+[[package]]
+name = "base-dep"
+version = "1.0.0"
+source = { registry = "https://pypi.org/simple" }
+
+[[package]]
+name = "jsonlib-fast"
+version = "1.0.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [{ name = "fast-transitive" }]
+
+[[package]]
+name = "jsonlib-slow"
+version = "1.0.0"
+source = { registry = "https://pypi.org/simple" }
+
+[[package]]
+name = "fast-transitive"
+version = "1.0.0"
+source = { registry = "https://pypi.org/simple" }
+"""
+
 
 APK_FIXTURE = """\
 C:Q1test=
@@ -171,6 +215,20 @@ class SpecsFromUvLockTest(unittest.TestCase):
     def test_deduplicates_duplicate_names(self):
         # A package can appear more than once across resolution markers.
         self.assertEqual(4, len(manifestgen.specs_from_uv_lock(self.uv)))
+
+    def test_group_follows_requested_extras_only(self):
+        extras_uv = os.path.join(self.tmp, "extras.lock")
+        with open(extras_uv, "w", encoding="utf-8") as fh:
+            fh.write(UV_EXTRAS_FIXTURE)
+        self.assertEqual(
+            [
+                ("base-dep", "1.0.0"),
+                ("fast-transitive", "1.0.0"),
+                ("jsonlib", "1.0.0"),
+                ("jsonlib-fast", "1.0.0"),
+            ],
+            manifestgen.specs_from_uv_lock(extras_uv, select="prod"),
+        )
 
 
 def _make_package_lock(packages):

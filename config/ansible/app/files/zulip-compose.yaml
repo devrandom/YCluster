@@ -1,4 +1,4 @@
-# Zulip on the cluster — Docker Compose stack (docker-zulip 12.1-0).
+# Zulip on the cluster — Docker Compose stack (docker-zulip 12.7-0).
 #
 # Deliberate differences from upstream docker-zulip compose.yaml (see
 # docs/design/zulip.md, "Network isolation"):

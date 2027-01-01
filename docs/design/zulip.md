@@ -32,9 +32,9 @@ Decided so far:
 
 Sorted out with the operator before implementation:
 
-- **Version pin:** docker-zulip release `12.1-0` (2026-06-26) and upstream
-  Zulip `12.1`, both pinned as exact **commit SHAs** in `build-zulip.yml`
-  (`zulip_repo_sha`, `zulip_src_sha`); `zulip_version: 12.1-0` is the
+- **Version pin:** docker-zulip release `12.7-0` and upstream
+  Zulip `12.7`, both pinned as exact **commit SHAs** in `build-zulip.yml`
+  (`zulip_repo_sha`, `zulip_src_sha`); `zulip_version: 12.7-0` is the
   operational image tag. The Dockerfile's `ZULIP_GIT_REF` is set to
   `zulip_src_sha`. Local `ext/` dirs are gitignored clones, not submodules.
 - **Postgres auth:** the `zulip` role connects with `scram-sha-256`
@@ -374,7 +374,7 @@ only Postgres is a shared service).
 The cluster's third-party-binary rule (`AGENTS.md`) forbids pulling
 Zulip's published image from `ghcr.io`. Build locally instead, via a
 `build-zulip.yml` playbook, vendored under `/opt/src/zulip-build/`,
-pinned to exact commit SHAs (docker-zulip `12.1-0` + upstream Zulip `12.1`):
+pinned to exact commit SHAs (docker-zulip `12.7-0` + upstream Zulip `12.7`):
 
 ```yaml
 # config/ansible/app/build-zulip.yml (sketch)
@@ -386,9 +386,9 @@ pinned to exact commit SHAs (docker-zulip `12.1-0` + upstream Zulip `12.1`):
   gather_facts: false
   vars:
     zulip_repo: https://github.com/zulip/docker-zulip.git
-    zulip_repo_sha: "<docker-zulip 12.1-0 commit>"
-    zulip_src_sha: "<upstream zulip 12.1 commit>"
-    zulip_version: "12.1-0"   # operational image tag (not a source pin)
+    zulip_repo_sha: "<docker-zulip 12.7-0 commit>"
+    zulip_src_sha: "<upstream zulip 12.7 commit>"
+    zulip_version: "12.7-0"   # operational image tag (not a source pin)
     zulip_image_name: registry.xc:5000/zulip
   tasks:
     - block:
@@ -810,7 +810,7 @@ the Authentik blueprint can land in parallel with the install
 playbook.
 
 1. `config/ansible/app/build-zulip.yml` — clone docker-zulip, pin the
-   `12.1-0` release commit (SHA) + the upstream Zulip `12.1` commit, build +
+   `12.7-0` release commit (SHA) + the upstream Zulip `12.7` commit, build +
    push to `registry.xc:5000`. Pure plumbing; the
    long pole is getting the Dockerfile's apt sources + upstream Zulip
    clone to play nice behind the cluster's network. — **0.5–1 d**.
