@@ -13,7 +13,7 @@
     plugins_repo_sha: "746f4b2f296d0b77f341bd646a19d07f49d3dd67"
     webui_repo: "https://github.com/open-webui/open-webui.git"
     # open-webui v0.12.3. Fork-only changes are applied as build-time patches:
-    # mobile-gated image/gallery upload + Authlib/Pillow/certifi/Brotli CVE bumps.
+    # mobile-gated image/gallery upload + Authlib/Pillow/certifi/Brotli/PyArrow CVE bumps.
     # Build the standard image: v0.12.x slim drops Chroma and local embeddings,
     # which the knowledge base still uses.
     webui_repo_sha: "91ea4e3421d1d8069f13d4a463fcb5986d94ea60"
@@ -192,6 +192,24 @@
           shell: |
             if git apply --check ../open-webui-brotli.patch 2>/dev/null; then
               git apply ../open-webui-brotli.patch
+            fi
+          args:
+            chdir: "{{ build_dir }}/open-webui"
+
+        # PyArrow 20.0.0 PyPI wheels statically link Brotli 1.1.0, which is
+        # affected by GHSA-9v8h-qqgm-4m35 (CVE-2026-111497). Arrow 26.0.1
+        # bundles Brotli 1.2.1. Upstream's pyarrow 20 pin is a Raspberry Pi
+        # compatibility workaround; the cluster runs x86_64.
+        - name: Copy Open WebUI PyArrow security patch
+          copy:
+            src: files/open-webui-pyarrow.patch
+            dest: "{{ build_dir }}/open-webui-pyarrow.patch"
+            mode: '0644'
+
+        - name: Apply Open WebUI PyArrow security patch
+          shell: |
+            if git apply --check ../open-webui-pyarrow.patch 2>/dev/null; then
+              git apply ../open-webui-pyarrow.patch
             fi
           args:
             chdir: "{{ build_dir }}/open-webui"

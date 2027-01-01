@@ -34,8 +34,8 @@ observes it.
   (`all`/`base`/`<group>`); open-webui is generated from the built image's
   actual `pip list` because its Dockerfile installs `requirements.txt`.
   Vendored manifests:
-  - `config/ansible/monitoring/container-manifests/open-webui.manifest` — **317** PyPI packages from
-    the built open-webui v0.12.3 / `91ea4e34` image (`pip list`; certifi/pillow/Brotli are direct pins).
+  - `config/ansible/monitoring/container-manifests/open-webui.manifest` — **318** PyPI packages from
+    the built open-webui v0.12.3 / `91ea4e34` image (`pip list`; certifi/pillow/Brotli/PyArrow are direct pins).
   - `config/ansible/monitoring/container-manifests/zulip.manifest` — **182** PyPI packages from zulip
     12.1 / `7d85fc15` with `--uv-select prod` (mirrors upstream
     `create-production-venv`, which runs `uv sync --only-group=prod`).
@@ -85,7 +85,7 @@ observes it.
 | Image | Registry ref today | Source pin | Tier | Runs on |
 |---|---|---|---|---|
 | authentik server+worker | `registry.xc:5000/authentik:2026.11.0-8c0a4d243e1e` | `ghcr.io/goauthentik/server@sha256:8c0a4d24…` (var `authentik_image`) + `authentik_version: "2026.11.0"` in `app/install-authentik.yml` | P0-A (IdP + authenticated web) | storage nodes |
-| open-webui | `registry.xc:5000/open-webui-with-plugins:latest` | upstream v0.12.3 `91ea4e34…` + mobile-upload/pillow/certifi/Brotli patches and plugins SHA `746f4b2f…` in `app/build-open-webui.yml` | P0-U (login/static/pre-auth) | storage leader |
+| open-webui | `registry.xc:5000/open-webui-with-plugins:latest` | upstream v0.12.3 `91ea4e34…` + mobile-upload/pillow/certifi/Brotli/PyArrow patches and plugins SHA `746f4b2f…` in `app/build-open-webui.yml` | P0-U (login/static/pre-auth) | storage leader |
 | zulip | `registry.xc:5000/zulip:12.1-0` | docker-zulip `9a0bd360…` + zulip src `7d85fc15…` in `app/build-zulip.yml` | P0-U (login/registration/pre-auth) | storage leader |
 | forgejo | `registry.xc:5000/forgejo:17.0.1-fcd19ff4ebc8-expat2.10.0-openssh10.3_p1-r2` | upstream `codeberg.org/forgejo/forgejo@sha256:fcd19ff4…` (17.0.1) + libexpat/OpenSSH security bumps in `app/build-forgejo.yml` | P0-U (pre-auth git/API) | storage leader |
 | vikunja | `registry.xc:5000/vikunja:2.7.1-3a848c83404d` (repo-landed, not deployed) | upstream `docker.io/vikunja/vikunja@sha256:3a848c83404d…` (2.7.1) in `app/install-vikunja.yml` | P0-U (pre-auth login/API) | storage leader |

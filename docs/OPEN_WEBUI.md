@@ -30,7 +30,7 @@ prod dump under `/rbd/misc/backups/`.
 
 The build is performed from upstream Open WebUI v0.12.3 with plugins injected
 from `github.com/devrandom/open-webui-plugins.git`. Fork-only changes (mobile
-image upload, the Node heap bump, the Authlib/Pillow/certifi/Brotli
+image upload, the Node heap bump, the Authlib/Pillow/certifi/Brotli/PyArrow
 security bumps, and edge-auth redirect handling) are applied as build-time
 patches from `config/ansible/app/files/`.
 
